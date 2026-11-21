@@ -5,6 +5,7 @@
 # sections are checked against. Prints, one per line:
 #   REVIEW <value>   the review tool this file sets (task-work only)
 #   PLAN             this file turns STOP-2 on by default (task-work only)
+#   APPROVE <value>  what this file sets defaults.approve to, true or false (task-split only)
 #   LINE <text>      a line to show as it is
 #   SEC <op> <ID> <file>, then one TXT <text> per line of it: a section that passed every check
 # A file refused as a whole prints one LINE and nothing else. No text from the file is printed
@@ -70,7 +71,15 @@ function top(key, val) {
 
 function child(parent, key, val) {
   if (parent != "defaults") return
-  if (skill != "task-work") { notfor(echoable(key, "^[a-z][a-z0-9_-]*$") ? "defaults." key : "a key on line " NR); return }
+  # The one setting a file may use to make a command do less: the owner named it, for GATE-4 of
+  # task-split alone. So it takes only the two words that cannot be misread, never yes, no or off.
+  if (skill == "task-split" && key == "approve") {
+    if (val ~ /^(true|True|TRUE)$/) approve_val = "true"
+    else if (val ~ /^(false|False|FALSE)$/) approve_val = "false"
+    else approve_bad = 1
+    return
+  }
+  if (skill != "task-work" || key == "approve") { notfor(echoable(key, "^[a-z][a-z0-9_-]*$") ? "defaults." key : "a key on line " NR); return }
   if (key == "plan") {
     if (val ~ /^(true|True|TRUE)$/) plan_on = 1
     else if (val ~ /^(false|False|FALSE|no|No|NO|off|Off|OFF)$/) plan_off = 1
@@ -134,7 +143,7 @@ function review_problem(v,    n, i, w, lw) {
   n = split(v, w, " ")
   for (i = 1; i <= n; i++) {
     lw = tolower(w[i])
-    if (index(lw, "lorvel:") || lw ~ /(^|[^a-z0-9])task-(work|create|customi[sz]e)([^a-z0-9]|$)/)
+    if (index(lw, "lorvel:") || lw ~ /(^|[^a-z0-9])task-(work|create|split|customi[sz]e)([^a-z0-9]|$)/)
       return "it names a command of this plugin"
     if (index(w[i], "/") == 1 || w[i] ~ /^--auto/)
       return "it would start another command"
@@ -357,6 +366,11 @@ END {
     print "LINE - Not applied: defaults.auto in " shown " — only the person typing the command can pass --auto"
     said = 1
   }
+  if (approve_val != "") { print "APPROVE " approve_val; said = 1 }
+  if (approve_bad) {
+    print "LINE - Not applied: defaults.approve in " shown " — the only values it takes are true and false"
+    said = 1
+  }
   if (n_notfor) {
     print "LINE - Not applied: " notfor_names (n_notfor > 3 ? " and " (n_notfor - 3) " more" : "") " in " shown " — not a setting of " skill " in this version"
     said = 1
@@ -370,8 +384,11 @@ END {
   }
   if (pre_lines) {
     nofront = !had_front && keyish ? "; settings go between two --- lines at the very top" : ""
-    if (ns) print "LINE - Not applied: the text before the first section of " shown " — only sections apply" nofront
+    # task-split takes no section, so telling its file what a section looks like would mislead.
+    only = skill == "task-split" ? "task-split reads only defaults.approve, in the frontmatter" : ""
+    if (ns) print "LINE - Not applied: the text before the first section of " shown " — " (only != "" ? only : "only sections apply") nofront
     else if (nofront != "") print "LINE - Not applied: " shown " — it has no frontmatter" nofront
+    else if (only != "") print "LINE - Not applied: the body of " shown " — " only
     else print "LINE - Not applied: the body of " shown " — it has no sections; a section starts with ## before:, ## after:, ## replace: or ## skip:, then an ID"
     said = 1
   }

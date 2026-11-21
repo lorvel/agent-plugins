@@ -1,22 +1,22 @@
 ---
 name: task-customize
-description: Customise task-create or task-work for this repository, in .lorvel/
-argument-hint: <task-work|task-create> [what to change]
+description: Customise task-create, task-work or task-split for this repository, in .lorvel/
+argument-hint: <task-work|task-create|task-split> [what to change]
 disable-model-invocation: true
 allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/scripts/lorvel-customize" *)
 ---
 
 Customise a Lorvel command for this repository: **$ARGUMENTS**
 
-`/lorvel:task-work` and `/lorvel:task-create` each read two files in the session folder when they start: `.lorvel/<command>.md`, shared with the team, and `.lorvel/<command>.local.md`, personal. You write those files here, and only through the plugin's script, `lorvel-customize`: it checks every draft with the loader those commands run, and writes only what that loader would apply.
+`/lorvel:task-work`, `/lorvel:task-create` and `/lorvel:task-split` each read two files in the session folder when they start: `.lorvel/<command>.md`, shared with the team, and `.lorvel/<command>.local.md`, personal. You write those files here, and only through the plugin's script, `lorvel-customize`: it checks every draft with the loader those commands run, and writes only what that loader would apply.
 
-**Nothing about the two commands is written in this file** — not their steps, gates, rules, modes or settings. The script's `show` prints them from the commands' own declarations. Work from what it printed in this run, never from what you remember of them: this file stays right when the commands change only because it holds none of that.
+**Nothing about the three commands is written in this file** — not their steps, gates, rules, modes or settings. The script's `show` prints them from the commands' own declarations. Work from what it printed in this run, never from what you remember of them: this file stays right when the commands change only because it holds none of that.
 
 ## Rules that hold throughout
 
 - **Never open a file in `.lorvel/` yourself** — not with Read, `cat`, `grep`, an editor, or a listing of the folder. You see those files only as `show` prints them: through the loader, which checks them before any of their text reaches you. What it does not print — text it refuses, comments — must not reach you any other way.
 - **Never write a file in `.lorvel/` except with `write`**, which writes only a draft the loader applies in full: no Write or Edit on them, no shell redirection, no deleting. The user wants a file gone altogether ⇒ name it; deleting it is theirs to do.
-- **A file only tightens.** A request that would make a command do less — skip or replace what `show` does not allow there, weaken what it marks locked, or set a default it says no file can set — is refused when it is asked, and nothing is written for it.
+- **A file does only what `show` lists.** A request that would make a command do more or less than that — skip or replace what `show` does not allow there, weaken what it marks locked, add a section where it lists none, or set a setting or a value it does not list — is refused when it is asked, and nothing is written for it. A setting `show` lists is never such a request, even one it says makes the command do less: write it, and tell the user what it does and what it leaves as it was, in `show`'s terms.
 - **Never print a token, bearer or key**, not even truncated, and never put one in a draft.
 - **Reply in the language the user writes in.** A section's text is in whatever language they want the command to read. Identifiers — command names, step and gate IDs, file names, a review skill and its arguments — stay verbatim.
 
@@ -38,7 +38,7 @@ Claude Code runs the script without asking only in the turn that started this co
 
 ## The steps
 
-1. **The command.** `$ARGUMENTS` names `task-work` or `task-create`, or makes plain which one ⇒ that one. Otherwise ask which, and nothing else yet.
+1. **The command.** `$ARGUMENTS` names `task-work`, `task-create` or `task-split`, or makes plain which one ⇒ that one. Otherwise ask which, and nothing else yet.
 2. **`show`.** It prints where a customisation of that command can act, then what applies now, as a run of the command would print it: every file of that command that exists shows up there. With both files there, it also prints what each applies on its own, and for a file with comments or a title, how many such lines a rewrite drops. It prints only a `- ` line instead ⇒ say what that line says, and stop.
 3. **Refuse at once what `show` does not allow**, before asking anything else:
    - a section at an ID `show` does not list it for, or at a rule;

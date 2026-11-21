@@ -39,6 +39,8 @@ function ids_refusal(ids_sk, ids_i, ids_o, ids_ly, ids_em,    ids_x, ids_m) {
   ids_x = ids_id[ids_i]
   ids_m = ids_mode[ids_i]
   ids_op = ids_o
+  if (ids_sk == "task-split")
+    return "task-split takes no section in this version, only the setting defaults.approve"
   if (ids_ly && (ids_o == "replace" || ids_o == "skip"))
     return "a personal file can only add steps, with before: and after:"
   if (ids_o == "replace" && ids_em) {

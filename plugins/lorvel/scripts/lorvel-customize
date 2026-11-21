@@ -1,8 +1,8 @@
 #!/bin/sh
-# lorvel-customize show <task-work|task-create>
-# lorvel-customize check <task-work|task-create> <shared|personal>
-# lorvel-customize write <task-work|task-create> <shared|personal> <new|replace>
-# lorvel-customize gitignore <task-work|task-create> [add]
+# lorvel-customize show <task-work|task-create|task-split>
+# lorvel-customize check <task-work|task-create|task-split> <shared|personal>
+# lorvel-customize write <task-work|task-create|task-split> <shared|personal> <new|replace>
+# lorvel-customize gitignore <task-work|task-create|task-split> [add]
 #
 # What /lorvel:task-customize runs. The first line of standard input names the folder this session
 # was opened in. For check and write, the rest of it is the whole file to write, from the --- line
@@ -46,8 +46,8 @@ esac
 verb=$1
 skill=$2
 case $skill in
-  task-work|task-create) ;;
-  *) stop "- lorvel-customize works on task-work and task-create only, so it did nothing." ;;
+  task-work|task-create|task-split) ;;
+  *) stop "- lorvel-customize works on task-work, task-create and task-split only, so it did nothing." ;;
 esac
 
 folder=''

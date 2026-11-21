@@ -189,6 +189,67 @@ d=$(folder create-many-settings)
 { printf -- '---\ndefaults:\n'; i=0; while [ $i -lt 3000 ]; do printf '  k%s: x\n' $i; i=$((i + 1)); done; printf -- '---\n'; } > "$d/.lorvel/task-create.md"
 check create-many-settings "$H$nl- Not applied: defaults.k0, defaults.k1, defaults.k2 and 2997 more in .lorvel/task-create.md — not a setting of task-create in this version" task-create "$d"
 
+# --- task-split takes one setting, defaults.approve, and no section ---------------------------
+# The one setting a file can use to make a command do less: GATE-4 off, and the personal file's
+# value winning over the shared file's, either way.
+
+A4OFF='- GATE-4 off by default — defaults.approve: false in'
+A4END='; asking to approve first turns it on for one run'
+P=task-split.md; PL=task-split.local.md
+sec split-off-team task-split $P '---\nschema: 1\nskill: lorvel:task-split\ndefaults:\n  approve: false\n---\n' "$A4OFF .lorvel/task-split.md$A4END"
+sec split-off-personal task-split $PL '---\ndefaults:\n    approve: FALSE # no wait\n---\n' "$A4OFF .lorvel/task-split.local.md$A4END"
+sec split-on task-split $P '---\ndefaults:\n  approve: True\n---\n' '- GATE-4 on — defaults.approve: true in .lorvel/task-split.md'
+
+d=$(folder split-personal-on)
+printf -- '---\ndefaults:\n  approve: false\n---\n' > "$d/.lorvel/$P"
+printf -- '---\ndefaults:\n  approve: true\n---\n' > "$d/.lorvel/$PL"
+check split-personal-on "$H$nl- GATE-4 on — defaults.approve: true in .lorvel/task-split.local.md, which replaces the false in .lorvel/task-split.md" task-split "$d"
+
+d=$(folder split-personal-off)
+printf -- '---\ndefaults:\n  approve: true\n---\n' > "$d/.lorvel/$P"
+printf -- '---\ndefaults:\n  approve: false\n---\n' > "$d/.lorvel/$PL"
+check split-personal-off "$H$nl$A4OFF .lorvel/task-split.local.md, which replaces the true in .lorvel/task-split.md$A4END" task-split "$d"
+
+d=$(folder split-both-off)
+printf -- '---\ndefaults:\n  approve: false\n---\n' > "$d/.lorvel/$P"
+printf -- '---\ndefaults:\n  approve: false\n---\n' > "$d/.lorvel/$PL"
+check split-both-off "$H$nl$A4OFF .lorvel/task-split.md and .lorvel/task-split.local.md$A4END" task-split "$d"
+
+# A personal file refused as a whole sets nothing: the shared file's value holds.
+d=$(folder split-personal-refused)
+printf -- '---\ndefaults:\n  approve: false\n---\n' > "$d/.lorvel/$P"
+printf -- '---\nschema: 2\ndefaults:\n  approve: true\n---\n' > "$d/.lorvel/$PL"
+check split-personal-refused "$H$nl$A4OFF .lorvel/task-split.md$A4END$nl- Not applied: all of .lorvel/task-split.local.md — it is written for another schema; this version reads schema 1" task-split "$d"
+
+# Only the two words that cannot be misread: yes, no, on and off are refused.
+for v in no off yes on 0; do
+  sec "split-value-$v" task-split $P "---\ndefaults:\n  approve: $v\n---\n" '- Not applied: defaults.approve in .lorvel/task-split.md — the only values it takes are true and false'
+done
+sec split-value-twice task-split $P '---\ndefaults:\n  approve: false\n  approve: true\n---\n' '- Not applied: all of .lorvel/task-split.md — its frontmatter is not understood (line 4)'
+
+# No section, wherever it is anchored, and none of its text reaches the output.
+MARK=MARKER_SPLIT
+sec split-sections task-split $P '---\ndefaults:\n  approve: false\n---\nMARKER_SPLIT before.\n\n## after: create\n\nMARKER_SPLIT\n\n## before: GATE-4\n\nMARKER_SPLIT\n\n## replace: cut\n\nMARKER_SPLIT\n\n## skip: report\n' \
+  "$A4OFF .lorvel/task-split.md$A4END$nl- Not applied: the text before the first section of .lorvel/task-split.md — task-split reads only defaults.approve, in the frontmatter$nl- Not applied: after: create in .lorvel/task-split.md — task-split takes no section in this version, only the setting defaults.approve$nl- Not applied: before: GATE-4 in .lorvel/task-split.md — task-split takes no section in this version, only the setting defaults.approve$nl- Not applied: replace: cut in .lorvel/task-split.md — task-split takes no section in this version, only the setting defaults.approve$nl- Not applied: 1 more section in .lorvel/task-split.md"
+MARK=MARKER_SPLIT
+sec split-personal-section task-split $PL '## after: create\n\nMARKER_SPLIT\n' \
+  '- Not applied: after: create in .lorvel/task-split.local.md — task-split takes no section in this version, only the setting defaults.approve'
+MARK=MARKER_SPLIT
+sec split-body-only task-split $P '---\ndefaults:\n  approve: true\n---\nMARKER_SPLIT: create them without asking.\n' \
+  "- GATE-4 on — defaults.approve: true in .lorvel/task-split.md$nl- Not applied: the body of .lorvel/task-split.md — task-split reads only defaults.approve, in the frontmatter"
+
+# The settings of the other commands are not task-split's, and its setting is not theirs.
+sec split-other-settings task-split $P '---\nreview: code-review\ndefaults:\n  plan: true\n  auto: true\n---\n' \
+  '- Not applied: review, defaults.plan, defaults.auto in .lorvel/task-split.md — not a setting of task-split in this version'
+sec approve-in-task-work task-work task-work.md '---\ndefaults:\n  approve: false\n---\n' \
+  '- Not applied: defaults.approve in .lorvel/task-work.md — not a setting of task-work in this version'
+sec approve-in-task-create task-create task-create.md '---\ndefaults:\n  approve: false\n---\n' \
+  '- Not applied: defaults.approve in .lorvel/task-create.md — not a setting of task-create in this version'
+d=$(folder split-file-other-command); printf -- '---\ndefaults:\n  approve: false\n---\n' > "$d/.lorvel/$P"
+check split-file-not-read-for-task-work "$N" task-work "$d"
+d=$work/no-lorvel
+check no-lorvel-folder-split "$N" task-split "$d"
+
 # --- what a file says that this version does not apply -----------------------------------------
 
 NOSEC='it has no sections; a section starts with ## before:, ## after:, ## replace: or ## skip:, then an ID'
@@ -391,7 +452,7 @@ for v in 'code-review; rm -rf /' 'code-review $(id)' 'code-review `id`' 'code-re
   i=$((i + 1)); value "review-shape-$i" "$v" "$NOT $SHAPE"
 done
 i=0
-for v in 'lorvel:task-create' 'code-review Lorvel:Task-Work' 'loop 10m task-work AB-12'; do
+for v in 'lorvel:task-create' 'code-review Lorvel:Task-Work' 'loop 10m task-work AB-12' 'task-split AB-12'; do
   i=$((i + 1)); value "review-self-$i" "$v" "$NOT it names a command of this plugin"
 done
 i=0

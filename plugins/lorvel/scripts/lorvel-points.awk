@@ -28,13 +28,15 @@ BEGIN {
     else line = "- " ids_id[i] " (" ids_mode[i] ": " ids_what[i] "): "
     line = line takes(i, 0)
     if (takes(i, 1) != takes(i, 0)) line = line "; in the personal file, " takes(i, 1)
-    # A step or gate takes before: and after: unless something says otherwise; say what.
-    for (k = 1; k <= 2; k++) {
+    # A step or gate takes before: and after: unless something says otherwise; say what. task-split
+    # takes no section anywhere, which is said once, below, rather than on every line.
+    for (k = 1; skill != "task-split" && k <= 2; k++) {
       why = ids_refusal(skill, i, op_name[k], 0, 0)
       if (why != "") line = line "; no " op_name[k] ": — " why
     }
     print line
   }
+  if (skill == "task-split") print "No step or gate of task-split takes a section in this version: its files hold its one setting, and nothing else."
 
   print "Rules of " skill " — each holds for the whole run, so no section anchors to one, and none can make one do less:"
   for (i = 1; i <= ids_n; i++)
@@ -62,8 +64,13 @@ BEGIN {
     print "- review: <skill> <arguments> — the skill phase 4 calls to review the change, with those arguments, instead of the command choosing the review tooling"
     print "- defaults.plan: true — STOP-2 on without typing --plan"
     print "A file only tightens: defaults.plan: false and defaults.auto are refused. Only the person typing the command turns STOP-2 off for one run, with --no-plan, or skips STOP-3, with --auto."
+  } else if (skill == "task-split") {
+    print "Settings of task-split, in the frontmatter of either file; the personal file's win over the shared file's:"
+    print "- defaults.approve: false — GATE-4 off: the split is still shown, then created in the same run without waiting for approval; true leaves GATE-4 on, as it is with no setting"
+    print "The one setting a file can use to make a command do less, and it reaches GATE-4 alone: the other questions of task-split are still asked, a request that asks to approve the split first turns GATE-4 on for that run, and a run whose reply nobody reads still creates nothing."
   } else {
     print "Settings: " skill " has none in this version, so its files hold sections only."
   }
-  print "Files: .lorvel/" skill ".md is shared — committed, the whole team gets it. .lorvel/" skill ".local.md is personal — kept out of git; where both files have a section at the same place, the shared one runs first."
+  if (skill == "task-split") print "Files: .lorvel/" skill ".md is shared — committed, the whole team gets it. .lorvel/" skill ".local.md is personal — kept out of git; its setting wins over the shared file's."
+  else print "Files: .lorvel/" skill ".md is shared — committed, the whole team gets it. .lorvel/" skill ".local.md is personal — kept out of git; where both files have a section at the same place, the shared one runs first."
 }

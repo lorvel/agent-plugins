@@ -33,7 +33,7 @@
   }
   # What lorvel-customize asks for about a draft, and nothing else of that shape.
   if (line ~ "^- Draft [.]lorvel/[a-z.-]+[.]md: (applies|does not apply) in full$") next
-  if (line !~ /^- (review: |STOP-2 on by default |Not applied: |Nothing in )/) bad = 1
+  if (line !~ /^- (review: |STOP-2 on by default |GATE-4 off by default |GATE-4 on |Not applied: |Nothing in )/) bad = 1
 }
 
 END {

@@ -1,4 +1,4 @@
-# lorvel-load.sh <task-work|task-create> <session folder>
+# lorvel-load.sh <task-work|task-create|task-split> <session folder>
 #
 # The checking half of lorvel-load, which is the only thing that calls it and which prints the
 # header above these lines. Reads the two layers of one command's customisation,
@@ -64,6 +64,7 @@ fi
 # SEC and TXT lines, and a NOTE for each line saying what was not applied. One list, so that no
 # note can be printed in one case and lost in another.
 review='' review_from='' review_over='' plan_from='' recs=''
+approve='' approve_from='' approve_over='' approve_was=''
 
 for name in "$skill.md" "$skill.local.md"; do
   listed "$dir" "$name" || continue
@@ -108,6 +109,12 @@ for name in "$skill.md" "$skill.local.md"; do
         review_from=$shown
         ;;
       PLAN) plan_from=${plan_from:+$plan_from and }$shown ;;
+      'APPROVE '*)
+        # The personal file comes second, so its value wins, as every setting's does.
+        if [ -n "$approve" ]; then approve_over=$approve_from approve_was=$approve; fi
+        approve=${r#APPROVE }
+        approve_from=$shown
+        ;;
       'LINE '*)
         recs="${recs}NOTE ${r#LINE }$nl"
         [ "$name" = "$draft" ] && draft_bad=1
@@ -129,6 +136,20 @@ if [ -n "$review" ]; then
 fi
 if [ -n "$plan_from" ]; then
   printf '%s\n' "- STOP-2 on by default — defaults.plan: true in $plan_from; typing --no-plan turns it off for one run"
+fi
+if [ -n "$approve" ]; then
+  if [ -z "$approve_over" ]; then
+    where=$approve_from
+  elif [ "$approve_was" = "$approve" ]; then
+    where="$approve_over and $approve_from"
+  else
+    where="$approve_from, which replaces the $approve_was in $approve_over"
+  fi
+  if [ "$approve" = false ]; then
+    printf '%s\n' "- GATE-4 off by default — defaults.approve: false in $where; asking to approve first turns it on for one run"
+  else
+    printf '%s\n' "- GATE-4 on — defaults.approve: true in $where"
+  fi
 fi
 # The sections, then the notes, then the "Sections:" line when a section applies.
 out=$(printf '%s' "$recs" | awk -v skill="$skill" -f "$here/lorvel-ids.awk" -f "$here/lorvel-sections.awk") || exit 1

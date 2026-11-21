@@ -1,7 +1,7 @@
 # encoding: utf-8
 # Checks the step IDs each SKILL.md declares under metadata.lorvel.ids against the skill's own text,
-# how task-work and task-create run the .lorvel/ loader, and that task-plan and task-split, which
-# take no customisation yet, do not. See plugins/lorvel/ids.md.
+# how task-work, task-create and task-split run the .lorvel/ loader, and that task-plan, which takes
+# no customisation yet, does not. See plugins/lorvel/ids.md.
 # Run from anywhere: ruby tests/ids.test.rb
 
 require "yaml"
@@ -18,13 +18,14 @@ LOCKED = {
   "task-work" => %w[STOP-1 STOP-2 STOP-3 missing-tools machine-gates no-undo close-on-evidence knowledge-audit no-secrets loader-only],
   "task-create" => %w[GATE-1 GATE-2 ask recheck no-one-to-ask no-secrets loader-only],
   "task-plan" => %w[GATE-1 GATE-2 GATE-3 ask plan-only no-one-to-ask no-secrets],
-  "task-split" => %w[GATE-1 GATE-2 GATE-3 GATE-4 propose split-only no-one-to-ask no-secrets],
+  "task-split" => %w[GATE-1 GATE-2 GATE-3 GATE-4 propose split-only no-one-to-ask no-secrets loader-only],
 }
 REPLACE = { "task-work" => [], "task-create" => %w[classify], "task-plan" => [], "task-split" => [] }
-# The commands a .lorvel/ file can customise: the loader knows these two names and no other, and
-# task-customize writes for them alone. task-plan and task-split declare their IDs like them, but
-# nothing applies a customisation to either yet; the model may call both.
-CUSTOMISED = %w[task-work task-create]
+# The commands a .lorvel/ file can customise: the loader knows these three names and no other, and
+# task-customize writes for them alone. task-split takes one setting and no section. task-plan
+# declares its IDs like them, but nothing applies a customisation to it yet. The model may call
+# task-plan and task-split.
+CUSTOMISED = %w[task-work task-create task-split]
 MODEL_CALLED = %w[task-plan task-split]
 # Where a command sits in the chain is the start of its description, which the menu shows beside its
 # name. task-customize is no step of the chain and carries no label.
@@ -38,7 +39,7 @@ METHOD_POINTER = "${CLAUDE_PLUGIN_ROOT}/skills/task-work/reference/plan-method.m
 SLICE_POINTER = "${CLAUDE_PLUGIN_ROOT}/skills/task-work/reference/slice-method.md"
 PUBLISHED = {
   "task-plan" => %w[locate GATE-1 GATE-2 GATE-3 read ask write report plan-only no-one-to-ask no-secrets],
-  "task-split" => %w[locate GATE-1 GATE-2 GATE-3 read cut propose GATE-4 create report split-only no-one-to-ask no-secrets],
+  "task-split" => %w[locate GATE-1 GATE-2 GATE-3 read cut propose GATE-4 create report split-only no-one-to-ask no-secrets loader-only],
 }
 LOADER_RULE = 'Bash("${CLAUDE_PLUGIN_ROOT}/scripts/lorvel-load" *)'
 HEREDOC = "<<'LORVEL_SESSION_FOLDER'"
@@ -85,7 +86,7 @@ ensure
   dump&.unlink
 end
 
-(CUSTOMISED + MODEL_CALLED).each do |skill|
+(CUSTOMISED + MODEL_CALLED).uniq.each do |skill|
   path = File.join(PLUGIN, "skills", skill, "SKILL.md")
   (fail("#{skill}: no SKILL.md"); next) unless File.exist?(path)
   text = File.read(path)
@@ -175,13 +176,21 @@ end
       fail("task-work: customisation.md lacks the loader-only rule") unless text.include?("Never open a file in `.lorvel/` yourself")
       fail("task-work: customisation.md lists the whole .lorvel/ folder") if text.include?("ls -a")
     else
-      fail("task-create: declares allowed-tools") if front.key?("allowed-tools")
-      fail("task-create: runs a command before the model reads it") unless bang_blocks.zero? && inline_bangs.zero?
+      fail("#{skill}: declares allowed-tools") if front.key?("allowed-tools")
+      fail("#{skill}: runs a command before the model reads it") unless bang_blocks.zero? && inline_bangs.zero?
     end
     fail("#{skill}: body has $ARGUMENTS inside the loader command") if body =~ /lorvel-load[^\n]*\$ARGUMENTS/
     # Sections apply where they are anchored, so every step file sends the model back to them, in the
     # same words: the rules themselves are in the loader's Sections: line, stated once.
-    fail("#{skill}: SKILL.md does not point to the Sections: line") unless body.include?("`Sections:` line")
+    # task-split takes no section, so it has no Sections: line to point to; what its loader can
+    # print that changes the run is the one line for its setting, which the body names.
+    if skill == "task-split"
+      gate4 = File.read(File.join(PLUGIN, "scripts", "lorvel-load.sh"))[/"(- GATE-4 off by default) — /, 1]
+      fail("task-split: the loader prints no line for defaults.approve: false") unless gate4
+      fail("task-split: does not name the loader's line that turns GATE-4 off") unless gate4 && body.include?("`#{gate4}`")
+    else
+      fail("#{skill}: SKILL.md does not point to the Sections: line") unless body.include?("`Sections:` line")
+    end
     # Three files hold no step of the flow and carry no pointer: the fallback for a lost block, the
     # planning method, and the slicing method it sends a split to, both written for any command that
     # plans and not for this one's flow.
@@ -190,10 +199,10 @@ end
       fail("#{skill}: reference/#{File.basename(f)} lacks the sections pointer") unless File.read(f).include?(POINTER[skill])
     end
   else
-    # Nothing applies a customisation to task-plan or task-split yet. Neither what the model's list
-    # of skills shows of one nor its body runs the loader, and both scripts refuse its name. A file in .lorvel/ is
-    # repository text no script has checked for this command, so the body says not to open one, as
-    # the other two commands do.
+    # Nothing applies a customisation to task-plan yet. Neither what the model's list of skills
+    # shows of it nor its body runs the loader, and both scripts refuse its name. A file in .lorvel/
+    # is repository text no script has checked for this command, so the body says not to open one,
+    # as the other commands do.
     shown = [front["description"], front["when_to_use"], body].join("\n")
     fail("#{skill}: calls the loader") if shown.include?("lorvel-load")
     fail("#{skill}: lacks the rule against opening a file in .lorvel/") unless body.include?("Open no file in a `.lorvel/` folder")
@@ -204,7 +213,9 @@ end
     load_out, = Open3.capture2e("sh", File.join(PLUGIN, "scripts", "lorvel-load"), skill, Dir.tmpdir)
     fail("#{skill}: the loader does not refuse its name: #{load_out[0, 90].inspect}") unless load_out.include?("a command it does not know")
     show_out, = Open3.capture2e("sh", File.join(PLUGIN, "scripts", "lorvel-customize"), "show", skill, stdin_data: "#{Dir.tmpdir}\n")
-    fail("#{skill}: lorvel-customize does not refuse its name: #{show_out[0, 90].inspect}") unless show_out.include?("works on task-work and task-create only")
+    fail("#{skill}: lorvel-customize does not refuse its name: #{show_out[0, 90].inspect}") unless show_out.include?("works on task-work, task-create and task-split only")
+  end
+  if MODEL_CALLED.include?(skill)
     # The model may call this command, and so may a subagent, so it carries neither
     # disable-model-invocation nor allowed-tools, which would put a model's call of it behind the
     # Skill tool's permission check; what tells the model when to call it has both of its sides.
@@ -243,8 +254,12 @@ end
       fail("#{skill}: does not point to the slicing method") unless body.include?("`#{SLICE_POINTER}`")
       fail("#{skill}: the slicing method it points to is missing") unless File.exist?(SLICE_POINTER.sub("${CLAUDE_PLUGIN_ROOT}", PLUGIN))
       fail("#{skill}: does not name the planning method's reading list") unless body.include?('the "Read before you write" section of the planning method')
-      # The approval has no off switch: no flag, no word in the request, no customisation.
-      fail("#{skill}: does not say that nothing switches the approval off") unless body.include?("Nothing switches **GATE-4** off")
+      # The approval has one off switch, the loader's line for defaults.approve: false; no flag, no
+      # other word in the request and no other text in a file turns it off.
+      fail("#{skill}: does not say that nothing else switches the approval off") unless body.include?("Nothing else switches **GATE-4** off")
+      # The body stays under the ~20,000 characters Claude Code attaches again after compaction,
+      # with room for the paths its variables become and the line Claude Code adds above it.
+      fail("#{skill}: body is #{body.length} characters, more than 19,500") if body.length > 19_500
     end
   end
   # The loader prints labels and quoted source phrases on its Sections line, which its last filter
@@ -265,7 +280,7 @@ end
   puts "#{skill}: #{rows.size} IDs, #{steps.size} steps, #{gate_ids.size} gates, #{locked.size} locked"
 end
 
-# task-customize writes the files task-work and task-create read, through scripts/lorvel-customize,
+# task-customize writes the files task-work, task-create and task-split read, through scripts/lorvel-customize,
 # and is customised by nothing, so it declares no IDs. It runs only when typed, and the script is the
 # only command it pre-approves.
 CUSTOMIZE_RULE = 'Bash("${CLAUDE_PLUGIN_ROOT}/scripts/lorvel-customize" *)'

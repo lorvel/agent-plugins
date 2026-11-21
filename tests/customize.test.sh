@@ -148,6 +148,15 @@ is "show task-create: before: intake is not taken, and why" [ "$(printf '%s\n' "
 is "show task-create: replace: classify in the shared file only" [ "$(printf '%s\n' "$got" | grep '^- classify ')" = "- classify (replace: Step 3 — settle bug, change or spike): before:, after:, replace:; in the personal file, before:, after:" ]
 is "show task-create: no settings" [ "$(printf '%s\n' "$got" | grep -c '^Settings: task-create has none in this version')" = 1 ]
 
+input "$d"
+run show task-split
+is "show task-split: opens with the steps" [ "$(printf '%s\n' "$got" | head -n 1)" = "Steps and gates of task-split, in the order they run, and the sections each takes:" ]
+is "show task-split: no step or gate takes a section" [ "$(printf '%s\n' "$got" | awk '/^Rules of/ { exit } /^- / && !/: no section$/ { n++ } END { print n + 0 }')" = 0 ]
+is "show task-split: said once, not on every line" [ "$(printf '%s\n' "$got" | grep -c '^No step or gate of task-split takes a section in this version')" = 1 ]
+is "show task-split: defaults.approve, its one setting" [ "$(printf '%s\n' "$got" | awk '/^Settings of task-split/ { s = 1; next } /^Files: / { s = 0 } s && /^- / { print }')" = "- defaults.approve: false — GATE-4 off: the split is still shown, then created in the same run without waiting for approval; true leaves GATE-4 on, as it is with no setting" ]
+is "show task-split: what the setting does not reach" [ "$(printf '%s\n' "$got" | grep -c '^The one setting a file can use to make a command do less, and it reaches GATE-4 alone')" = 1 ]
+is "show task-split: ends with what applies now" [ "$(printf '%s\n' "$got" | tail -n 1)" = "$N" ]
+
 # Every section the list says an ID takes, the loader applies; every one it leaves out, the loader
 # refuses — in the shared and in the personal file. The list asks the loader's own function, and
 # this holds it to that.
@@ -187,6 +196,7 @@ agree() {
 }
 agree task-work
 agree task-create
+agree task-split
 
 # The settings the list names are the ones the loader takes, for each command.
 a=$work/settings
@@ -195,6 +205,8 @@ printf -- '---\nreview: code-review xhigh --fix\ndefaults:\n  plan: true\n---\n'
 is "settings: task-work applies review and defaults.plan" [ "$(loader_of task-work "$a")" = "$H$nl- review: code-review xhigh --fix — from .lorvel/task-work.md$nl- STOP-2 on by default — defaults.plan: true in .lorvel/task-work.md; typing --no-plan turns it off for one run" ]
 printf -- '---\nreview: code-review\ndefaults:\n  plan: true\n---\n' > "$a/.lorvel/task-create.md"
 is "settings: task-create takes none" [ "$(loader_of task-create "$a")" = "$H$nl- Not applied: review, defaults.plan in .lorvel/task-create.md — not a setting of task-create in this version" ]
+printf -- '---\ndefaults:\n  approve: false\n---\n' > "$a/.lorvel/task-split.md"
+is "settings: task-split applies defaults.approve" [ "$(loader_of task-split "$a")" = "$H$nl- GATE-4 off by default — defaults.approve: false in .lorvel/task-split.md; asking to approve first turns it on for one run" ]
 
 input "$d" "more"
 run show task-work
@@ -202,7 +214,7 @@ expect "show: a line break in the folder's name" "- The name of the session fold
 
 input "$d"
 run show task-customize
-expect "show: another command" "- lorvel-customize works on task-work and task-create only, so it did nothing."
+expect "show: another command" "- lorvel-customize works on task-work, task-create and task-split only, so it did nothing."
 
 input "$d"
 run show task-work extra
@@ -292,6 +304,15 @@ MARK=$(j gh p_0123456789abcdefghijklmnopqrstuvwxyz)
 check_refused "check: a key in the draft" task-work shared "---${nl}schema: 1${nl}---${nl}${nl}## after: review${nl}${nl}Use $MARK there." "- Not applied: all of .lorvel/task-work.md — line 7 looks like a token or key"
 case $got in *"$MARK"*) tally 0; echo "FAIL check: the key reached the output" ;; *) tally 1 ;; esac
 MARK=''
+
+# task-split: a draft holding its one setting is clean, in either file; a section never is.
+SPLIT="---${nl}schema: 1${nl}defaults:${nl}  approve: false${nl}---"
+input "$d" "$SPLIT"
+run check task-split personal
+expect "check task-split: the setting alone is clean" "- Checked: the loader applies all of the draft for .lorvel/task-split.local.md. With it in place, a run of task-split starts with these lines.$nl$H$nl- GATE-4 off by default — defaults.approve: false in .lorvel/task-split.local.md; asking to approve first turns it on for one run"
+is "check task-split: writes nothing" absent "$d/.lorvel"
+check_refused "check task-split: a section" task-split shared "$SPLIT${nl}${nl}## after: create${nl}${nl}List them in the README." "- Not applied: after: create in .lorvel/task-split.md — task-split takes no section in this version, only the setting defaults.approve"
+check_refused "check task-split: a value it does not take" task-split shared "---${nl}defaults:${nl}  approve: no${nl}---" "- Not applied: defaults.approve in .lorvel/task-split.md — the only values it takes are true and false"
 
 input "$d" "---${nl}schema: 1${nl}---${nl}${nl}# Team customisation${nl}${nl}## after: review${nl}${nl}x"
 run check task-work shared
@@ -412,6 +433,14 @@ expect "write: new, in a folder with a space and a quote" "- Written: .lorvel/ta
 printf '%s\n' "$DRAFT" > "$work/draft.md"
 is "write: the file is the draft, byte for byte" cmp -s "$work/draft.md" "$d/.lorvel/task-work.md"
 is "write: nothing else in .lorvel/" [ "$(ls -A "$d/.lorvel")" = task-work.md ]
+
+d2=$(plain "write split")
+input "$d2" "---${nl}schema: 1${nl}defaults:${nl}  approve: false${nl}---"
+run write task-split shared new
+expect "write task-split: new" "- Written: .lorvel/task-split.md. A run of task-split in this folder now starts with these lines.$nl$H$nl- GATE-4 off by default — defaults.approve: false in .lorvel/task-split.md; asking to approve first turns it on for one run"
+printf -- '---\nschema: 1\ndefaults:\n  approve: false\n---\n' > "$work/draft-split.md"
+is "write task-split: the file is the draft, byte for byte" cmp -s "$work/draft-split.md" "$d2/.lorvel/task-split.md"
+is "write task-split: nothing else in .lorvel/" [ "$(ls -A "$d2/.lorvel")" = task-split.md ]
 
 cp "$d/.lorvel/task-work.md" "$work/before.md"
 input "$d" "---${nl}schema: 1${nl}review: other${nl}---"

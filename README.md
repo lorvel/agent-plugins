@@ -20,9 +20,9 @@ claude plugin install lorvel@lorvel-plugins
 |---|---|
 | `/lorvel:task-create` | Turns a one-line description into a Lorvel task, checking for duplicates and asking for what's missing before it writes. There is no draft to approve: edit or drop the task if it came out wrong. |
 | `/lorvel:task-plan` | Writes the plan of a task that already exists, and stops there: it reads the task, the knowledge and the code, asks what cannot wait, and saves the plan on the task. It changes no status and starts no work. Optional: `/lorvel:task-work` plans for itself. |
-| `/lorvel:task-split` | Splits a task that already exists into subtasks: it shows you the slices, what each one waits on and which line of the definition of done it proves, and creates them only once you approve. It writes no plan and changes no status. Optional: most tasks need no split. |
+| `/lorvel:task-split` | Splits a task that already exists into subtasks: it shows you the slices, what each one waits on and which line of the definition of done it proves, and creates them only once you approve — or, where the repository sets `defaults.approve: false`, as soon as it has shown them. It writes no plan and changes no status. Optional: most tasks need no split. |
 | `/lorvel:task-work` | Works one task from reading it through to closing it: analyse, plan, implement, review, ship, audit the knowledge, close. Stop gates before planning and before committing. |
-| `/lorvel:task-customize` | Writes this repository's customisation of `/lorvel:task-create` and `/lorvel:task-work`, in `.lorvel/`: shows where each can be changed, asks what you want, checks it, and shows the flow once it applies. |
+| `/lorvel:task-customize` | Writes this repository's customisation of `/lorvel:task-create`, `/lorvel:task-work` and `/lorvel:task-split`, in `.lorvel/`: shows where each can be changed, asks what you want, checks it, and shows the flow once it applies. |
 
 `/lorvel:task-create`, `/lorvel:task-plan` and `/lorvel:task-split` need a connected
 Lorvel MCP server they can write to. Each checks up front that the tools are there and
@@ -58,8 +58,9 @@ the conversation has created none, it asks which task you mean.
 
 `/lorvel:task-split` turns a task into subtasks, and nothing else: it creates the slices
 you approve, in their order, and writes one entry in the task's log listing them. No
-subtask is created before you approve the split it shows you — no flag or setting turns
-that off — and no subtask that already exists is edited or closed. The split is a short
+subtask is created before you approve the split it shows you, unless the repository's
+`.lorvel/` sets `defaults.approve: false` (see below): no flag and no other setting turns
+that approval off. No subtask that already exists is edited or closed. The split is a short
 table, one row per slice: what it delivers, what it waits on, which lines of the definition
 of done it proves. Ask to see a slice and it prints the full body that slice will be created
 with; seeing a slice is not approving the split. When the task's plan already maps slices,
@@ -96,15 +97,16 @@ hardcodes a project's facts drifts away from them the moment they change.
 
 ## Customising the commands
 
-A repository can change parts of `/lorvel:task-work` and `/lorvel:task-create` without
-forking the plugin. `/lorvel:task-plan` and `/lorvel:task-split` take no customisation
-yet: they declare their steps the way those two do, but no file is read for either. The
-files go in `.lorvel/`, in the folder the session was opened in:
+A repository can change parts of `/lorvel:task-work`, `/lorvel:task-create` and
+`/lorvel:task-split` without forking the plugin; `/lorvel:task-split` takes one setting
+and no section. `/lorvel:task-plan` takes no customisation yet: it declares its steps the
+way the others do, but no file is read for it. The files go in `.lorvel/`, in the folder
+the session was opened in:
 
-- `.lorvel/task-work.md` and `.lorvel/task-create.md` — shared: commit them, and the whole
-  team gets them.
-- `.lorvel/task-work.local.md` and `.lorvel/task-create.local.md` — personal: keep them out
-  of git. Their settings win over the shared file's, and where both files have a section
+- `.lorvel/task-work.md`, `.lorvel/task-create.md` and `.lorvel/task-split.md` — shared:
+  commit them, and the whole team gets them.
+- `.lorvel/task-work.local.md`, `.lorvel/task-create.local.md` and
+  `.lorvel/task-split.local.md` — personal: keep them out of git. Their settings win over the shared file's, and where both files have a section
   at the same place, the shared one runs first.
 
 `/lorvel:task-customize` writes them for you. It lists where a command can be customised, asks
@@ -139,7 +141,7 @@ Run the linter with its fix option before the review.
 Follow the release checklist in `docs/RELEASE.md`.
 ```
 
-The settings are `/lorvel:task-work`'s; `/lorvel:task-create` has none yet.
+Those settings are `/lorvel:task-work`'s, and `/lorvel:task-split` has one of its own, below; `/lorvel:task-create` has none yet.
 
 - `review` — the skill phase 4 calls to review the change, with its arguments, instead
   of the command picking whatever review tooling it finds. A skill that is not there,
@@ -150,6 +152,15 @@ The settings are `/lorvel:task-work`'s; `/lorvel:task-create` has none yet.
   `plan: false`, and `auto` of any kind, are refused, because a file cannot delegate a
   run on behalf of the person typing the command. `--no-plan` turns STOP-2 off for one
   run; typed together with `--plan`, STOP-2 stays on.
+- `defaults.approve: false`, in a `/lorvel:task-split` file — the split is still shown,
+  then created in the same run, without waiting for you to approve it. It is the one
+  exception to a file only tightening, which the maintainers made for this gate alone,
+  knowing that a shared file decides it for everyone the file reaches. The other
+  questions of the command are still asked; a request that asks to approve the split
+  first turns the wait back on for that run; `true` in your personal file turns it back
+  on for you; and a run whose reply nobody reads, such as a subagent's, still creates
+  nothing. It takes `true` or `false` and nothing else, and it is all a `task-split` file
+  can hold: its sections are refused.
 
 A section is a `## before: <ID>`, `## after: <ID>`, `## replace: <ID>` or `## skip: <ID>`
 heading and the text Claude follows there. The IDs are the steps, gates and rules of
@@ -203,8 +214,8 @@ anything shaped like a tag, an image, a link's title, a link definition such as 
 or words after a code fence's language — so that what applies is what a reviewer reading the
 file rendered by a code host sees. Only `.lorvel/`
 in the session folder is read — never a parent folder's or a subfolder's — and only
-files named exactly `task-work.md`, `task-work.local.md`, `task-create.md` and
-`task-create.local.md`. The scripts need `sh`, `awk`, `od` and `find`; `/lorvel:task-customize`
+files named exactly `task-work.md`, `task-work.local.md`, `task-create.md`,
+`task-create.local.md`, `task-split.md` and `task-split.local.md`. The scripts need `sh`, `awk`, `od` and `find`; `/lorvel:task-customize`
 also runs git, to see what git ignores.
 
 **`/lorvel:task-work` now runs a script before Claude starts.** The plugin pre-approves
@@ -214,15 +225,17 @@ allowed tools — stops `/lorvel:task-work` from starting at all, whether or not
 repository has a `.lorvel/`. On Windows it needs Git Bash.
 
 `/lorvel:task-create` reads `.lorvel/task-create.md` and `.lorvel/task-create.local.md`
-with the same loader, but not before it starts. Claude checks for the two names first,
-and runs the loader through Bash only when one of them exists, so in the default
-permission mode it asks before running it; refuse, and the command carries on without
-customisation.
+with the same loader, but not before it starts, and `/lorvel:task-split` reads its two
+files the same way. Claude checks for the two names first, and runs the loader through
+Bash only when one of them exists, so in the default permission mode it asks before
+running it; refuse, and the command carries on without customisation — for
+`/lorvel:task-split`, with the approval of the split on.
 
 If your organisation sets `disableSkillShellExecution`, customisation is off for
-`/lorvel:task-work`. It does not reach `/lorvel:task-create`, whose loader runs
-through Bash under the normal permission rules: a `deny` rule for
-`Bash(*/scripts/lorvel-load task-create*)` turns that one off. Do not widen the rule
+`/lorvel:task-work`. It does not reach `/lorvel:task-create` or `/lorvel:task-split`,
+whose loader runs through Bash under the normal permission rules: a `deny` rule for
+`Bash(*/scripts/lorvel-load task-create*)` turns that one off, and one for
+`Bash(*/scripts/lorvel-load task-split*)` keeps the approval of every split on. Do not widen the rule
 to `lorvel-load *`: that also matches the script `/lorvel:task-work` runs before
 starting, and stops that command altogether.
 

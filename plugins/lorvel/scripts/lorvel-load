@@ -1,5 +1,5 @@
 #!/bin/sh
-# lorvel-load <task-work|task-create> [<session folder>]
+# lorvel-load <task-work|task-create|task-split> [<session folder>]
 #
 # Reads that command's customisation from <session folder>/.lorvel/, checks it, and prints what
 # applies — or one fixed line when there is none, since Claude Code shows a `!` command that prints
@@ -27,7 +27,7 @@ if [ -z "$folder" ]; then
 fi
 
 case $skill in
-  task-work|task-create) ;;
+  task-work|task-create|task-split) ;;
   *) off "the loader was called for a command it does not know, so nothing in .lorvel/ was read." ;;
 esac
 [ -n "$folder" ] || off "the loader was not told which folder this session was opened in, so nothing in .lorvel/ was read."

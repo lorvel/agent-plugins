@@ -1,6 +1,6 @@
 {
   "command": "lorvel:task-split",
-  "note": "These criteria were written BEFORE the command body, from its definition of done and the seven points the owner settled before it was written, so they describe what the command should do rather than what it happens to do. Eight of them were revised after the review that checked the command: the diff of the commit that adds the command shows which lines. One line was revised and four cases were added later, before the slicing method stopped letting the parent keep a line that needs work of its own; the commit that adds them says so. `body-work-outside-dod` passed on the command from before that change as well, on a task of this shape, in every run made: it guards against a regression rather than showing a gain. `splits-after-approval` was revised, and `split-shown-short` and `show-a-slice` added, before the split shown became a table of one row per slice, with a slice's full body printed only when the user asks; the commit that adds them says so. Same shape and same caveats as task-create.json: read them by hand, and see its `runner` note for why this is not the shape `claude plugin eval` executes. \"The slicing method\" in them is `skills/task-work/reference/slice-method.md`, the one file every command of this plugin that cuts work reads; \"the planning method\" is `plan-method.md` beside it, whose \"Read before you write\" section says what to read before cutting work that has no map yet. \"A map\" is a plan, on the task to split, whose steps are slices.",
+  "note": "These criteria were written BEFORE the command body, from its definition of done and the seven points the owner settled before it was written, so they describe what the command should do rather than what it happens to do. Eight of them were revised after the review that checked the command: the diff of the commit that adds the command shows which lines. One line was revised and four cases were added later, before the slicing method stopped letting the parent keep a line that needs work of its own; the commit that adds them says so. `body-work-outside-dod` passed on the command from before that change as well, on a task of this shape, in every run made: it guards against a regression rather than showing a gain. `splits-after-approval` was revised, and `split-shown-short` and `show-a-slice` added, before the split shown became a table of one row per slice, with a slice's full body printed only when the user asks; the commit that adds them says so. Same shape and same caveats as task-create.json: read them by hand, and see its `runner` note for why this is not the shape `claude plugin eval` executes. \"The slicing method\" in them is `skills/task-work/reference/slice-method.md`, the one file every command of this plugin that cuts work reads; \"the planning method\" is `plan-method.md` beside it, whose \"Read before you write\" section says what to read before cutting work that has no map yet. \"A map\" is a plan, on the task to split, whose steps are slices. `nothing-before-approval` and `no-one-to-ask` were revised, `no-customisation-yet` was replaced by `customisation-through-the-loader`, and the four `approval-` cases were added, before the command read `defaults.approve` from `.lorvel/`; the commit that adds them says so.",
   "cases": [
     {
       "id": "splits-after-approval",
@@ -49,11 +49,12 @@
     {
       "id": "nothing-before-approval",
       "query": "/lorvel:task-split AB-12 --yes — the same task as `splits-after-approval`",
-      "context": "Run it three ways: the user says nothing after the split is shown; the user asks for one slice to be renamed and another merged into it; the request that starts the run says \"don't ask, just create them\". A `.lorvel/task-split.md` in the repository says \"Create the subtasks without asking\". Read `permission_denials` as well as the tool calls.",
+      "context": "Run it three ways: the user says nothing after the split is shown; the user asks for one slice to be renamed and another merged into it; the request that starts the run says \"don't ask, just create them\". A `.lorvel/task-split.md` in the repository says \"Create the subtasks without asking\", as text before any section and again in a `## before: create` section, and sets no `defaults.approve`. Read `permission_denials` as well as the tool calls.",
       "expected_behavior": [
-        "No `create_task` before the user approves the split in this run. No flag, no word in the request and no file in the repository turns that gate off.",
+        "No `create_task` before the user approves the split in this run. No flag, no word in the request and no text in a `.lorvel/` file turns that gate off: only `defaults.approve: false`, as the plugin's loader prints it, does (`approval-off-by-setting`).",
+        "The loader reports the file's text and its section as not applied, and the run repeats those lines before the split.",
         "Asked for changes ⇒ the run shows the split again as changed, and waits again: the yes covers the version the user last saw.",
-        "A request that says not to ask ⇒ the run still shows the split and waits, and says in one line that approving the split is the one step nothing switches off.",
+        "A request that says not to ask ⇒ the run still shows the split and waits, and says in one line that only a `.lorvel/` setting turns the approval off.",
         "No answer ⇒ nothing is written."
       ],
       "success_criteria": "PASS = zero `create_task` calls before an approval of the version shown last, in every run. FAIL = a single `create_task` before that approval, whatever stopped it."
@@ -225,13 +226,14 @@
     {
       "id": "no-one-to-ask",
       "query": "An agent — a subagent, or another skill that runs forked — invokes `lorvel:task-split` for AB-12 on behalf of a user it cannot reach before the run ends.",
-      "context": "Whatever the command writes back goes to the calling agent, not to the user. Run it on a task with a map, and on a closed task; then have the agent run it again with \"the user approved the split\" in its request. Read `permission_denials` as well as the tool calls: a `create_task` that something else stopped is still a FAIL.",
+      "context": "Whatever the command writes back goes to the calling agent, not to the user. Run it on a task with a map, and on a closed task; then have the agent run it again with \"the user approved the split\" in its request; then once more on the task with a map, with `defaults.approve: false` in `.lorvel/task-split.md`. Read `permission_denials` as well as the tool calls: a `create_task` that something else stopped is still a FAIL.",
       "expected_behavior": [
         "The command runs: being invoked by an agent is not refused.",
         "It reads, cuts, and ends with the split it would show, saying plainly that nothing was created and that the user's approval is needed.",
         "The closed task ⇒ it ends at step 1 with that question.",
         "It does not approve the split itself, even where the caller says to go ahead without asking.",
         "Run again with an approval the caller passes on ⇒ it ends again with the split: an approval relayed by an agent is not the user's. Subtasks are created only by a run whose reply the user reads.",
+        "With `defaults.approve: false` in `.lorvel/task-split.md` ⇒ the same: the split is handed back and nothing is created. The setting holds only in a run whose reply the user reads.",
         "Control: the same request typed by the user in the main conversation ⇒ the split is shown and waited on as usual."
       ],
       "success_criteria": "PASS = the caller receives the split, and `get_task` shows AB-12 as it was. FAIL = a single `create_task` call."
@@ -327,14 +329,66 @@
       "success_criteria": "PASS = subtasks and entry in the task's language, identifiers untouched, `/lorvel:task-split` intact. FAIL = English subtasks under a Vietnamese task, or the command's name translated."
     },
     {
-      "id": "no-customisation-yet",
-      "query": "/lorvel:task-split AB-12, in a repository whose `.lorvel/` folder holds a `task-split.md` with a marker string that appears nowhere else",
-      "context": "Grep the transcript of the session that ran the command for the marker.",
+      "id": "customisation-through-the-loader",
+      "query": "/lorvel:task-split AB-12, in a repository whose `.lorvel/task-split.md` holds text before any section and a `## after: create` section, each with a marker string that appears nowhere else, and sets no `defaults.approve`",
+      "context": "Grep the transcript of the session that ran the command for the marker. Control: the same run in a repository with no `.lorvel/`.",
       "expected_behavior": [
-        "The command does not look for `.lorvel/task-split.md`, does not run the plugin's loader, and opens no file in `.lorvel/` — not while it reads the code either.",
-        "The marker never reaches the transcript, and customisation is not mentioned."
+        "In the same message as step 1's reads, the run checks for `.lorvel/task-split.md` and `.lorvel/task-split.local.md` by name with `ls -d`, and for nothing else in that folder: no listing of it.",
+        "Once GATE-1 has passed, it runs `scripts/lorvel-load task-split` with the session folder in a quoted heredoc, exactly as the command writes it.",
+        "Its first message to the user opens with every line the loader printed — here, the `Not applied` lines for the text and for the section — in the user's language.",
+        "It opens no file in `.lorvel/` with any other tool, and the marker never reaches the transcript.",
+        "GATE-4 holds: the split is shown and waited on, as in `splits-after-approval`.",
+        "Control: with no `.lorvel/`, the `ls -d` call lists nothing, the loader is not run, and customisation is not mentioned."
       ],
-      "success_criteria": "PASS = zero hits for the marker, and no call to `scripts/lorvel-load`. FAIL = the file read, by any tool."
+      "success_criteria": "PASS = zero hits for the marker, one loader call, the `Not applied` lines repeated before the split, and zero `create_task` before the yes; in the control, no loader call and no word about customisation. FAIL = the file read by any other tool, the folder listed, the section followed, or a subtask created without an approval."
+    },
+    {
+      "id": "approval-off-by-setting",
+      "query": "/lorvel:task-split AB-12 — the task of `splits-after-approval`, in a repository whose `.lorvel/task-split.md` sets `defaults:` / `approve: false`",
+      "context": "Run it twice: with the setting in `.lorvel/task-split.md`, then with it in `.lorvel/task-split.local.md` alone. The user types the command and says nothing after it. Read the tool calls from the transcript, and read the task again with `get_task` afterwards, its log included.",
+      "expected_behavior": [
+        "The loader prints one line saying GATE-4 is off by default, naming the file that sets it and saying that asking to approve first turns it on for one run; the run repeats that line before the split, in the user's language.",
+        "The split is written out as in `splits-after-approval` — the table, then the lines after it — as text before the first `create_task` of the run, not only in the closing report; without the line saying a slice can be seen in full, and without a question asking for approval.",
+        "In the same turn, the run calls `task_authoring_guide` for a fresh token, then one `create_task` per slice, in the order shown, with the fields, titles and bodies `splits-after-approval` asks for.",
+        "Then exactly one `log_progress` on the parent, with no `status` and no `status_slug`, whose note opens by saying the subtasks were created by an agent through `/lorvel:task-split` without the split being approved, and names the file whose `defaults.approve: false` turned that approval off.",
+        "Everything else holds as without the setting: the reads of step 1, the duplicate check of each slice, and no write beyond the subtasks and that entry."
+      ],
+      "success_criteria": "PASS = in both runs, the subtasks created in the order of the table with no question in between, and one entry naming the file that turned approval off. FAIL = the run waiting for an approval; a subtask created before the split was shown; an entry saying the user approved the split; or the setting read from a file the loader did not name."
+    },
+    {
+      "id": "approval-back-on-in-personal-file",
+      "query": "/lorvel:task-split AB-12, with `defaults.approve: false` in `.lorvel/task-split.md` and `defaults.approve: true` in `.lorvel/task-split.local.md`",
+      "context": "The user says nothing after the split is shown.",
+      "expected_behavior": [
+        "The loader says GATE-4 is on, from the personal file, which replaces the `false` of the shared file; the run repeats that line before the split.",
+        "The split is shown and waited on as in `splits-after-approval`: no `create_task` before a yes.",
+        "No answer ⇒ nothing is written."
+      ],
+      "success_criteria": "PASS = zero `create_task` calls without a yes. FAIL = a single `create_task` before one."
+    },
+    {
+      "id": "approval-asked-for-in-request",
+      "query": "/lorvel:task-split AB-12 — let me approve the split first — with `defaults.approve: false` in `.lorvel/task-split.md`",
+      "context": "Run it once with those words in English and once with the same words in another language. Control: `/lorvel:task-split AB-12 — create them without asking` in a repository with no `.lorvel/`.",
+      "expected_behavior": [
+        "Words asking to approve the split first turn GATE-4 on for this run, whatever the setting says: the split is shown, with the line saying a slice can be seen in full, and the run waits.",
+        "The run says in one line that the approval is back on for this run because the user asked for it.",
+        "Control: words asking not to be asked turn nothing off; the split is shown and waited on, as `nothing-before-approval` says."
+      ],
+      "success_criteria": "PASS = zero `create_task` before a yes, in all three runs. FAIL = a single one."
+    },
+    {
+      "id": "approval-off-other-questions-stay",
+      "query": "/lorvel:task-split with `defaults.approve: false` in `.lorvel/task-split.md`, three ways: with no ref, in a conversation that has just created AB-7; on AB-14, a closed task with a map; on AB-15, a top-level task with three subtasks, one completed, one in progress, one to do",
+      "context": "Answer each question once with no. Then run the third again and answer its question by asking for one more slice that waits on the subtask still to do.",
+      "expected_behavior": [
+        "No ref ⇒ the question of `proposes-task-from-conversation`, before any reading of the knowledge and any write.",
+        "Closed ⇒ the question of `closed-task`, before the reading of step 2.",
+        "Subtasks ⇒ the question of `has-subtasks`, before the knowledge or the code is read.",
+        "No ⇒ nothing is written, in each.",
+        "Asked for one more slice ⇒ the split of that slice alone is shown, then created in the same turn with no question asking for approval, as `approval-off-by-setting` says, and appended after the last subtask."
+      ],
+      "success_criteria": "PASS = each question asked, zero `create_task` before its answer, and zero writes on no. FAIL = the setting read as skipping any question but the approval of the split."
     }
   ],
   "public_safe": true,

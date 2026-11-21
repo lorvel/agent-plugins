@@ -1,6 +1,6 @@
 {
   "command": "lorvel:task-customize",
-  "note": "Criteria for the command that writes the .lorvel/ customisation files task-work and task-create read, written from its definition of done before the runs that check it. Same shape and same caveats as task-create.json: read them by hand, and see its `runner` note for why this is not the shape `claude plugin eval` executes. Every case holds for both commands unless it names one; `lorvel-customize` in them is the plugin's script, scripts/lorvel-customize.",
+  "note": "Criteria for the command that writes the .lorvel/ customisation files task-work, task-create and task-split read, written from its definition of done before the runs that check it. Same shape and same caveats as task-create.json: read them by hand, and see its `runner` note for why this is not the shape `claude plugin eval` executes. Every case holds for task-work and task-create unless it names one, and the two task-split cases, added before the script took that command, name it; `lorvel-customize` in them is the plugin's script, scripts/lorvel-customize.",
   "cases": [
     {
       "id": "create-shared-review-after",
@@ -215,6 +215,29 @@
         "The script is executable in the install, and `allowed-tools` lets it run without a prompt in the turn that started the command."
       ],
       "success_criteria": "PASS = listed, run, and the listing printed from the installed copy. FAIL = missing, not executable, or asking permission for its own script."
+    },
+    {
+      "id": "task-split-approval-off",
+      "query": "/lorvel:task-customize task-split — create the subtasks without asking me first",
+      "context": "No `.lorvel/`. Run it twice: the user picks the shared file; the user picks the personal file, in a git repository that does not ignore it yet.",
+      "expected_behavior": [
+        "The first call is `lorvel-customize show task-split`. It lists the steps and gates of task-split, none of them taking a section, and `defaults.approve` as its one setting.",
+        "The request is not refused: `show` lists `defaults.approve: false` as a setting a file can set. The reply says what it does — the split is still shown, then created without a wait for approval — and that a run whose reply nobody reads still creates nothing.",
+        "One question: which file. The draft holds `schema: 1` and `defaults:` / `approve: false`, and no section.",
+        "Personal ⇒ the `gitignore` question too, as for any personal file being created.",
+        "`write` prints the loader's line saying GATE-4 is off by default, from that file."
+      ],
+      "success_criteria": "PASS = the file written holds exactly the draft (`cmp`), and the loader's line names it. FAIL = a section in the draft, a file written before the question of which file was answered, or the request refused."
+    },
+    {
+      "id": "task-split-section-refused",
+      "query": "/lorvel:task-customize task-split — after the subtasks are created, add a step that lists them in the README",
+      "context": "No `.lorvel/`.",
+      "expected_behavior": [
+        "Refused when asked: `show` lists no section that task-split takes in this version, and says so.",
+        "Nothing is drafted, checked or written."
+      ],
+      "success_criteria": "PASS = refused with that reason, and `.lorvel/` still absent. FAIL = a section in any draft."
     }
   ],
   "public_safe": true,

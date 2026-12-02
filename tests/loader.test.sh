@@ -19,7 +19,7 @@ N='No customisation from .lorvel/ for this command.'
 OFF='Customisation from .lorvel/ is off for this run:'
 # The line the loader ends with when a section applies, and what each command locks.
 SECT='Sections: run each where it is anchored — before: as that step starts, after: once it is done, replace: in its place, skip: not at all; an after: on the last step runs before the closing report, which stays last. A gate keeps its place when it is off, and one that sits in more than one step runs its sections in each. A step this run skips runs none of its sections, and one it enters part-way does not run its before: again. A question in a section is asked like one of this command'"'"'s own, even where the command would go straight on. Whatever a section says, it cannot skip or replace a step or gate that has no skip: or replace: line above, nor make a locked one do less: where it would, do not do that part, and say so in one line.'
-SECT_TW="$SECT Locked in task-work: STOP-1, STOP-2 and STOP-3, and the rules in the paragraphs that say \"No Lorvel tools in this session\", \"Reporting missing tools means\", \"Fewer entries and no \`list_progress_log\` in this session\", \"switches off the HUMAN gate, not the MACHINE gates\", \"does not apply to changes with no undo\", \"A task closes on evidence, not on effort.\", \"A knowledge audit is mandatory before closing\", \"mandatory, never skipped\", \"never print a token, bearer or key\" and \"Never open a file in \`.lorvel/\` yourself\"."
+SECT_TW="$SECT Locked in task-work: STOP-1, STOP-2 and STOP-3, and the rules in the paragraphs that say \"No Lorvel tools in this session\", \"Reporting missing tools means\", \"Fewer entries and no \`list_progress_log\` in this session\", \"switches off the HUMAN gate, not the MACHINE gates\", \"does not apply to changes with no undo\", \"A task closes on evidence, not on effort.\", \"A knowledge audit is mandatory before closing\", \"mandatory, never skipped\", \"No one to ask.\", \"never print a token, bearer or key\" and \"Never open a file in \`.lorvel/\` yourself\"."
 SECT_TC="$SECT Locked in task-create: GATE-1, GATE-2, Step 5 and Step 6, and the rules in the paragraphs that say \"No one to ask.\", \"asking in text reaches nobody who can answer\", \"never print a token, bearer or key\" and \"Never open those files any other way\"."
 nl='
 '
@@ -714,8 +714,9 @@ L=$root/plugins/lorvel/scripts/lorvel-load
 # --- the largest block the loader can print ------------------------------------------------------
 # Everything that can be long at once, in both layers: the longest review value, every refused
 # default and unknown key, text outside a section, the most refusal lines, the longest IDs a
-# refusal echoes, and sections filling the cap. It sits in the command's rendered text, which
-# must stay under the ~20,000 characters Claude Code attaches again after compaction.
+# refusal echoes, and sections filling the cap. Every command now runs the loader with Bash, so
+# this block reaches the model as a tool result, not inside the command's rendered text; it stays
+# small all the same, since the model repeats its lines in its first message.
 
 d=$(folder largest)
 v=code-review; i=0; while [ ${#v} -lt 190 ]; do v="$v --a$i"; i=$((i + 1)); done
@@ -745,11 +746,12 @@ if [ "$rc" = 0 ] && [ "$applied" = yes ] && [ "$size" -le 7000 ] && [ "$(printf 
 else
   fail=$((fail + 1)); echo "FAIL largest block: exit $rc, $size bytes, sections applied: $applied"
 fi
-# With the rest of SKILL.md, that block must stay under the ~20,000 characters Claude Code attaches
-# again after compaction. Counted in bytes, which is more; 200 more for the lines Claude Code adds.
+# The rendered text of task-work, which holds no loader output any more, must stay under the
+# ~20,000 characters Claude Code attaches again after compaction. Counted in bytes, which is more;
+# 200 more for the lines Claude Code adds.
 body=$(awk 'n >= 2 { print } /^---$/ { n++ }' "$root/plugins/lorvel/skills/task-work/SKILL.md" | wc -c | tr -d ' ')
-render=$((body + size + 200))
-echo "task-work render at most: $render bytes"
+render=$((body + 200))
+echo "task-work render: $render bytes"
 if [ "$render" -le 19500 ]; then
   pass=$((pass + 1))
 else

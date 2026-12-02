@@ -28,17 +28,24 @@ claude plugin install lorvel@lorvel-plugins
 Lorvel MCP server they can write to. Each checks up front that the tools are there and
 stops if they aren't, rather than writing a malformed task or a plan from memory.
 
-You don't have to type `/lorvel:task-create`, `/lorvel:task-plan` or
-`/lorvel:task-split`: ask Claude in plain words for a task, to plan a task you name or to
-split it into subtasks, and it will usually run the same command — type it when you want
-to be sure. Another agent working for you can run them too. Each is written to run only
-when someone asks for what it does, never because Claude decided that something deserves
-a task, that a task needs a plan or that it should be split. If one needs to ask you
-something and the agent running it can't reach you, it hands the questions back to that
-agent and writes nothing; `/lorvel:task-split` hands back the split it would have shown
-you. Only your own answer, to a run whose reply you read, approves a split: an approval
-another agent passes on does not.
-`/lorvel:task-work` and `/lorvel:task-customize` still run only when you type them.
+You don't have to type `/lorvel:task-create`, `/lorvel:task-plan`, `/lorvel:task-split`
+or `/lorvel:task-work`: ask Claude in plain words for a task, to plan a task you name, to
+split it into subtasks or to work it through, and it will usually run the same command —
+type it when you want to be sure. Another agent working for you can run them too. Each is
+written to run only when someone asks for what it does, never because Claude decided that
+something deserves a task, that a task needs a plan, that it should be split or that it
+should be worked on. If one needs to ask you something and the agent running it can't
+reach you, it hands the questions back to that agent; `/lorvel:task-create`,
+`/lorvel:task-plan` and `/lorvel:task-split` then write nothing, and `/lorvel:task-split`
+hands back the split it would have shown you. `/lorvel:task-work` stops at the first of
+its gates that would wait for you and hands back the questions, the plan or the change it
+would have shown you. By then it may have written the plan, moved the task's status and
+changed files, and it says what it wrote; run that way, it never commits or pushes. Only your own answer, to a run whose reply you
+read, approves a split or a change: an approval another agent passes on does not. And
+`--auto` and `--no-plan` count only when you type them: Claude adds neither to a run you
+asked for in plain words, and one an agent passes on turns no gate off. Asking to see the
+plan first counts as `--plan`.
+`/lorvel:task-customize` still runs only when you type it.
 
 `/lorvel:task-work` assumes your setup already has a way to review a change and a
 way to commit one; it says when to reach for them and leaves the choice to you.
@@ -218,26 +225,35 @@ files named exactly `task-work.md`, `task-work.local.md`, `task-create.md`,
 `task-create.local.md`, `task-split.md` and `task-split.local.md`. The scripts need `sh`, `awk`, `od` and `find`; `/lorvel:task-customize`
 also runs git, to see what git ignores.
 
-**`/lorvel:task-work` now runs a script before Claude starts.** The plugin pre-approves
-it, so there is no prompt. But a permission rule that asks about it or denies it — a
-blanket `ask` or `deny` for Bash, say, or managed settings that ignore a plugin's own
-allowed tools — stops `/lorvel:task-work` from starting at all, whether or not the
-repository has a `.lorvel/`. On Windows it needs Git Bash.
+`/lorvel:task-work`, `/lorvel:task-create` and `/lorvel:task-split` each read their two
+files with that loader once the command has started — none runs anything before Claude
+starts. Claude checks for the two names first, and runs the loader through Bash only when
+one of them exists, so in the default permission mode it asks before running it; refuse,
+and the command carries on without customisation — for `/lorvel:task-split`, with the
+approval of the split on; for `/lorvel:task-work`, with STOP-2 following only the flags
+you typed and the review chosen as with nothing set. On Windows the loader needs Git Bash.
 
-`/lorvel:task-create` reads `.lorvel/task-create.md` and `.lorvel/task-create.local.md`
-with the same loader, but not before it starts, and `/lorvel:task-split` reads its two
-files the same way. Claude checks for the two names first, and runs the loader through
-Bash only when one of them exists, so in the default permission mode it asks before
-running it; refuse, and the command carries on without customisation — for
-`/lorvel:task-split`, with the approval of the split on.
+These rules go in the `permissions` of your settings, one command at a time:
 
-If your organisation sets `disableSkillShellExecution`, customisation is off for
-`/lorvel:task-work`. It does not reach `/lorvel:task-create` or `/lorvel:task-split`,
-whose loader runs through Bash under the normal permission rules: a `deny` rule for
-`Bash(*/scripts/lorvel-load task-create*)` turns that one off, and one for
-`Bash(*/scripts/lorvel-load task-split*)` keeps the approval of every split on. Do not widen the rule
-to `lorvel-load *`: that also matches the script `/lorvel:task-work` runs before
-starting, and stops that command altogether.
+- `allow` with `Bash(*/scripts/lorvel-load task-work*)` runs that command's loader
+  without asking, wherever the plugin is installed; the same with `task-create` or
+  `task-split` for theirs. Leave no space before the last `*`: with one, the rule does
+  not match the call.
+- `deny` with the same rule turns customisation of `/lorvel:task-work` off; the one for
+  `task-create` does the same for that command, and the one for `task-split` keeps the
+  approval of every split on. A `deny` with `Bash(*/scripts/lorvel-load*)` turns it off
+  for all three at once, and no command stops because of it.
+
+`disableSkillShellExecution` no longer changes what any of these commands does.
+
+A run with no one to answer a prompt — `claude -p`, or an agent working in the
+background — is refused whatever would have asked. With the plugin installed from the
+marketplace, that includes the files a command reads beside its `SKILL.md`, so give such
+a run a `Read` rule for the folder, with `*` where the version sits, as in
+`Read(~/.claude/plugins/cache/lorvel-plugins/lorvel/*/skills/task-work/reference/**)` —
+`task-work`'s folder serves `/lorvel:task-plan` and `/lorvel:task-split` too, and
+`/lorvel:task-create` reads from `task-create`'s. A rule that names the version stops
+matching at the next update.
 
 ## Updating
 
@@ -296,8 +312,9 @@ something you read. What is in this repo today is mostly Markdown that instructs
 Claude, plus a small loader and writer — three shell scripts and seven awk programs — that runs
 on your machine to read a project's `.lorvel/` files. When you run `/lorvel:task-customize`, it
 also writes them, runs git, and — once you say yes — adds a line to `.gitignore` in the session
-folder and to `.worktreeinclude` at the root of the repository. `/lorvel:task-work` runs the
-loader at every start without asking, because the plugin pre-approves it, and
+folder and to `.worktreeinclude` at the root of the repository. `/lorvel:task-work`,
+`/lorvel:task-create` and `/lorvel:task-split` run the loader through Bash under your own
+permission rules, and only when the repository has one of their files;
 `/lorvel:task-customize` runs its script without asking in the turn you start it. That is a fact about
 the current contents, not a promise about every future commit.
 
@@ -361,12 +378,13 @@ command body, so they describe what it should do rather than what it happens to
 do.
 
 `plugins/lorvel/evaluations/task-work.json` does the same for `/lorvel:task-work`,
-but only for three parts of it: the customisation that came with `.lorvel/`, how
-the command gets to a plan, and where it puts a check of the checks when a task's
+but only for four parts of it: the customisation that came with `.lorvel/`, how
+the command gets to a plan, where it puts a check of the checks when a task's
 plan or the project asks for one — a run that breaks the code on purpose, or puts
-back the code from before the change, to see whether a check goes red. The rest of
-the command — the part that commits and pushes — still has no written criteria,
-which is worth saying plainly rather than leaving to be inferred.
+back the code from before the change, to see whether a check goes red — and who may
+start it, with where a run nobody can answer stops. The rest of the command — how it
+commits and pushes when you run it — still has no written criteria, which is worth
+saying plainly rather than leaving to be inferred.
 
 `plugins/lorvel/evaluations/task-customize.json` does the same for
 `/lorvel:task-customize`, written from its definition of done before the runs that

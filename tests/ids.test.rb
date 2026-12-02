@@ -15,7 +15,7 @@ MODES = %w[locked extend replace optional]
 KINDS = %w[step gate rule]
 # A skill edit never relaxes a locked ID (ids.md), so the locked set only grows.
 LOCKED = {
-  "task-work" => %w[STOP-1 STOP-2 STOP-3 missing-tools machine-gates no-undo close-on-evidence knowledge-audit no-secrets loader-only],
+  "task-work" => %w[STOP-1 STOP-2 STOP-3 missing-tools machine-gates no-undo close-on-evidence knowledge-audit no-one-to-ask no-secrets loader-only],
   "task-create" => %w[GATE-1 GATE-2 ask recheck no-one-to-ask no-secrets loader-only],
   "task-plan" => %w[GATE-1 GATE-2 GATE-3 ask plan-only no-one-to-ask no-secrets],
   "task-split" => %w[GATE-1 GATE-2 GATE-3 GATE-4 propose split-only no-one-to-ask no-secrets loader-only],
@@ -24,9 +24,10 @@ REPLACE = { "task-work" => [], "task-create" => %w[classify], "task-plan" => [],
 # The commands a .lorvel/ file can customise: the loader knows these three names and no other, and
 # task-customize writes for them alone. task-split takes one setting and no section. task-plan
 # declares its IDs like them, but nothing applies a customisation to it yet. The model may call
-# task-plan and task-split.
+# every one of the four, and so may a subagent; task-plan and task-split also get to a plan or a
+# split through the planning method, and PLANNERS checks what they share for that.
 CUSTOMISED = %w[task-work task-create task-split]
-MODEL_CALLED = %w[task-plan task-split]
+PLANNERS = %w[task-plan task-split]
 # Where a command sits in the chain is the start of its description, which the menu shows beside its
 # name. task-customize is no step of the chain and carries no label.
 STEP_LABEL = { "task-create" => "Step 1 — ", "task-plan" => "Step 2 (optional) — ",
@@ -41,14 +42,13 @@ PUBLISHED = {
   "task-plan" => %w[locate GATE-1 GATE-2 GATE-3 read ask write report plan-only no-one-to-ask no-secrets],
   "task-split" => %w[locate GATE-1 GATE-2 GATE-3 read cut propose GATE-4 create report split-only no-one-to-ask no-secrets loader-only],
 }
-LOADER_RULE = 'Bash("${CLAUDE_PLUGIN_ROOT}/scripts/lorvel-load" *)'
 HEREDOC = "<<'LORVEL_SESSION_FOLDER'"
 # The line the loader prints when there is nothing to apply; task-work and task-create quote it,
 # and tell the model to say nothing about it.
 NONE = File.read(File.join(PLUGIN, "scripts", "lorvel-load"))[/^none='([^']*)'$/, 1]
 
 POINTER = {
-  "task-work" => "**Sections from this run's customisation.** Look at the `<customisation>` block as each phase and gate in this file starts and ends, rather than trusting what you remember of the start of the run, and run its sections as its `Sections:` line says. No block in view ⇒ follow `customisation.md`, beside this file, first.",
+  "task-work" => "**Sections from this run's customisation.** Where phase 0 ran the loader, look at its output as each phase and gate in this file starts and ends, rather than trusting what you remember of the start of the run, and run its sections as its `Sections:` line says. Phase 0 found neither file ⇒ there are none. You cannot see which it was ⇒ follow `customisation.md`, beside this file, first.",
   "task-create" => "**Sections from this run's customisation.** Look at the loader's output from step 1 as each step and gate in this file starts and ends, and run its sections as its `Sections:` line says. That output no longer in view ⇒ run the loader again, as `SKILL.md` says; refused ⇒ customisation is off for the rest of this run.",
 }
 
@@ -86,7 +86,7 @@ ensure
   dump&.unlink
 end
 
-(CUSTOMISED + MODEL_CALLED).uniq.each do |skill|
+(CUSTOMISED + PLANNERS).uniq.each do |skill|
   path = File.join(PLUGIN, "skills", skill, "SKILL.md")
   (fail("#{skill}: no SKILL.md"); next) unless File.exist?(path)
   text = File.read(path)
@@ -152,10 +152,21 @@ end
   # one cancels the whole command. Indented ones count too.
   bang_blocks = body.scan(/^[ \t]*```!/).size
   inline_bangs = body.scan(/(?:^|\s)!`[^`]+`/).size
+  # The model may call every step command, and so may a subagent, so none carries
+  # disable-model-invocation, nor allowed-tools, which would put a model's call of it behind the
+  # Skill tool's permission check; what tells the model when to call it has both of its sides. None
+  # runs a command as it is rendered either: one that fails, or lacks a permission, cancels the
+  # whole call, and with no allowed-tools nothing approves it in advance.
+  fail("#{skill}: declares allowed-tools") if front.key?("allowed-tools")
+  fail("#{skill}: sets disable-model-invocation") if front.key?("disable-model-invocation")
+  when_to_use = front["when_to_use"].to_s
+  fail("#{skill}: when_to_use lacks one of its two sides") unless when_to_use.include?("Use when") && when_to_use.include?("Do NOT use it")
+  fail("#{skill}: runs a command before the model reads it") unless bang_blocks.zero? && inline_bangs.zero?
   if CUSTOMISED.include?(skill)
-    # The loader: task-work runs it before the model reads the skill, so its allowed-tools must cover
-    # exactly that command; task-create lets the model run it, so it declares no allowed-tools at all,
-    # which would put every model call of it behind the Skill tool's permission check.
+    # The loader runs through the Bash tool, once the model has checked the two names, and only
+    # when one of them is there.
+    check = "ls -d -- '${CLAUDE_PROJECT_DIR}/.lorvel/#{skill}.md' '${CLAUDE_PROJECT_DIR}/.lorvel/#{skill}.local.md'"
+    fail("#{skill}: does not check the two names with ls -d") unless body.include?(check)
     loads = body.include?(%("${CLAUDE_PLUGIN_ROOT}/scripts/lorvel-load" #{skill} #{HEREDOC}))
     fail("#{skill}: does not run the loader with the folder in a quoted heredoc") unless loads
     fail("#{skill}: does not quote the loader's no-customisation line") unless NONE && body.include?("`#{NONE}`")
@@ -164,10 +175,10 @@ end
     rule = skill == "task-work" ? "Never open a file in `.lorvel/` yourself" : "Never open those files any other way"
     fail("#{skill}: the loader-only rule is not in SKILL.md itself") unless body.include?(rule)
     if skill == "task-work"
-      fail("task-work: allowed-tools is #{front["allowed-tools"].inspect}") unless front["allowed-tools"] == LOADER_RULE
-      fail("task-work: the loader is not in a ```! block") unless body.include?("```!\n\"${CLAUDE_PLUGIN_ROOT}/scripts/lorvel-load\" task-work <<")
-      fail("task-work: #{bang_blocks} ```! blocks and #{inline_bangs} inline !` commands; only the loader may run") unless bang_blocks == 1 && inline_bangs.zero?
-      %w[planning.md building.md].each do |ref|
+      # task-work reads a reference file at each phase, and a session resumed and then compacted
+      # loses what the loader printed along with SKILL.md: each phase file sends the model to the
+      # fallback, which runs the loader again.
+      %w[planning.md building.md shipping.md].each do |ref|
         fail("task-work: reference/#{ref} does not point to customisation.md") unless File.read(File.join(PLUGIN, "skills", skill, "reference", ref)).include?("`customisation.md`")
       end
       custom = File.join(PLUGIN, "skills", skill, "reference", "customisation.md")
@@ -175,9 +186,7 @@ end
       fail("task-work: customisation.md lacks the heredoc call") unless text.include?(%("<plugin folder>/scripts/lorvel-load" task-work #{HEREDOC}))
       fail("task-work: customisation.md lacks the loader-only rule") unless text.include?("Never open a file in `.lorvel/` yourself")
       fail("task-work: customisation.md lists the whole .lorvel/ folder") if text.include?("ls -a")
-    else
-      fail("#{skill}: declares allowed-tools") if front.key?("allowed-tools")
-      fail("#{skill}: runs a command before the model reads it") unless bang_blocks.zero? && inline_bangs.zero?
+      fail("task-work: a file still speaks of the <customisation> block") if ([body] + refs).any? { |t| t.include?("<customisation>") }
     end
     fail("#{skill}: body has $ARGUMENTS inside the loader command") if body =~ /lorvel-load[^\n]*\$ARGUMENTS/
     # Sections apply where they are anchored, so every step file sends the model back to them, in the
@@ -215,15 +224,7 @@ end
     show_out, = Open3.capture2e("sh", File.join(PLUGIN, "scripts", "lorvel-customize"), "show", skill, stdin_data: "#{Dir.tmpdir}\n")
     fail("#{skill}: lorvel-customize does not refuse its name: #{show_out[0, 90].inspect}") unless show_out.include?("works on task-work, task-create and task-split only")
   end
-  if MODEL_CALLED.include?(skill)
-    # The model may call this command, and so may a subagent, so it carries neither
-    # disable-model-invocation nor allowed-tools, which would put a model's call of it behind the
-    # Skill tool's permission check; what tells the model when to call it has both of its sides.
-    fail("#{skill}: declares allowed-tools") if front.key?("allowed-tools")
-    fail("#{skill}: sets disable-model-invocation") if front["disable-model-invocation"] == true
-    when_to_use = front["when_to_use"].to_s
-    fail("#{skill}: when_to_use lacks one of its two sides") unless when_to_use.include?("Use when") && when_to_use.include?("Do NOT use it")
-    fail("#{skill}: runs a command before the model reads it") unless bang_blocks.zero? && inline_bangs.zero?
+  if PLANNERS.include?(skill)
     # An ID is public from the commit that declares it: these are the ones each command has
     # published, and none of them may go. The questions about which task — and, for task-plan,
     # whether to replace the plan it already has — are asked in step 1, before the reading; so is
@@ -331,6 +332,13 @@ if (m = ctext.match(/\A---\n(.*?)\n---\n/m))
   puts "task-customize: no copy of the #{ids.size} IDs or of the #{shown_lines.size} lines show prints"
 else
   fail("task-customize: no SKILL.md with frontmatter")
+end
+# Only task-customize runs only when typed: customising a repository is the user's call to make.
+Dir[File.join(PLUGIN, "skills", "*", "SKILL.md")].sort.each do |f|
+  name = File.basename(File.dirname(f))
+  next if name == "task-customize"
+  m = File.read(f).match(/\A---\n(.*?)\n---\n/m)
+  fail("#{name}: sets disable-model-invocation") if m && YAML.safe_load(m[1]).key?("disable-model-invocation")
 end
 
 # POSIX awk refuses a function parameter named like a function, and gawk --posix enforces it; the

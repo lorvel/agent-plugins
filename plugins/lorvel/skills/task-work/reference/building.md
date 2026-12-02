@@ -2,7 +2,7 @@
 
 Read this before phase 3. STOP-3 and what `--auto` does to it are stated in `SKILL.md`; this file is the detail.
 
-**Sections from this run's customisation.** Look at the `<customisation>` block as each phase and gate in this file starts and ends, rather than trusting what you remember of the start of the run, and run its sections as its `Sections:` line says. No block in view ⇒ follow `customisation.md`, beside this file, first.
+**Sections from this run's customisation.** Where phase 0 ran the loader, look at its output as each phase and gate in this file starts and ends, rather than trusting what you remember of the start of the run, and run its sections as its `Sections:` line says. Phase 0 found neither file ⇒ there are none. You cannot see which it was ⇒ follow `customisation.md`, beside this file, first.
 
 ## Phase 3 — Implement
 
@@ -24,7 +24,7 @@ This phase is three things, in this order:
 2. **Every gate from phase 3 again**: an automatic fix can still break a type check or a test.
 3. **Each check of the checks that is owed, once** — one the plan or the project's knowledge asks for and the log does not show as made. It starts from the code as the review and the gates left it. Keep a copy of that code before the run: the change is still uncommitted, and going back to the last commit to undo a break would take the change with it. When the run is over, put exactly that code back and check it against the copy — unless a fix follows, no gate runs after this to catch a break or old code left in. Log what it found. One that cannot be made here ⇒ say so in the log and at the hand-over, never drop it in silence; that settles it for this phase. Nothing owed ⇒ nothing to do and nothing to say: this phase says where such a run goes, and never asks for one.
 
-**This run's `<customisation>` block can name the review tool** — a `review:` line. Look at that block now rather than trusting what you remember of the start of the run. No block in view ⇒ follow `customisation.md`, beside this file, first.
+**The loader's output from phase 0 can name the review tool** — a `review:` line. Look at it now rather than trusting what you remember of the start of the run, as the paragraph at the top of this file says.
 
 - A `review:` line ⇒ call that skill with the Skill tool, with exactly the arguments the line gives, instead of choosing the tooling yourself. It replaces the choice, not the step: every gate still runs again after it.
 - That skill is not in this session, or it cannot be called from here ⇒ say so in one line, then review as this phase says for no review tooling.
@@ -48,7 +48,7 @@ Neither means making the check of the checks again from the start. The one break
 
 That state means **code done, not yet confirmed live**, and it covers both the wait for approval and the deploy that follows. So **`--auto` still enters it**: the flag removes the *waiting*, not the *not yet live*.
 
-→ **STOP-3**: wait for approval. **Do not commit or push on your own.** Once approved, carry straight on to phase 6 without asking again.
+→ **STOP-3**: wait for approval. **Do not commit or push on your own.** Once approved, carry straight on to phase 6 without asking again. Nobody who can answer reads your reply ⇒ STOP-3 is on whatever flag you were handed: end the command here with the hand-over, as *No one to ask* in `SKILL.md` says, and say in it that the task sits in that def with nothing committed.
 
 **With `--auto`** ⇒ drop the waiting, but **still print the summary above** so the user can see what is about to ship, then go straight to phase 6. Log it as delegated in advance by the flag; do not write "waiting for approval" when nobody is waiting.
 

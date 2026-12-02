@@ -23,8 +23,8 @@ dir=$2/.lorvel
 case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
 limit=65536
 # The most bytes the sections of one file may take once printed. With everything else the loader
-# can print, it keeps the command's rendered text, block included, under the ~20,000 characters
-# Claude Code attaches again after compaction.
+# can print, it keeps what the model reads from one run of it, and repeats in its first message,
+# to a few thousand characters.
 seccap=1536
 # Through the environment, not awk -v, which would read a backslash in the path as an escape.
 LORVEL_SKILLMD=$here/../skills/$skill/SKILL.md

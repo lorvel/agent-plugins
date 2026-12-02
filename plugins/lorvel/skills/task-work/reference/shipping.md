@@ -2,11 +2,11 @@
 
 Read this before phase 6, including when phase 0 sends you straight here. The knowledge audit in step 4 is mandatory and has no exception.
 
-**Sections from this run's customisation.** Look at the `<customisation>` block as each phase and gate in this file starts and ends, rather than trusting what you remember of the start of the run, and run its sections as its `Sections:` line says. No block in view ⇒ follow `customisation.md`, beside this file, first. Here, an `after:` section for this phase runs once step 6 is done: steps 7 and 8 stay last.
+**Sections from this run's customisation.** Where phase 0 ran the loader, look at its output as each phase and gate in this file starts and ends, rather than trusting what you remember of the start of the run, and run its sections as its `Sections:` line says. Phase 0 found neither file ⇒ there are none. You cannot see which it was ⇒ follow `customisation.md`, beside this file, first. Here, an `after:` section for this phase runs once step 6 is done: steps 7 and 8 stay last.
 
 ## Phase 6 — Ship, verify, and close
 
-Enter here once the user approved at STOP-3, **or** with `--auto` and the gates green.
+Enter here once the user approved at STOP-3, **or** with `--auto` and the gates green — never when nobody who can answer reads your reply, as *No one to ask* in `SKILL.md` says.
 
 1. **Commit and push**, one repo at a time, in **dependency order** — whatever the others build on goes first, its consumers after. If an earlier repo's pipeline is not green yet, **do not push the next one**. A chain broken in the middle is worse than nothing deployed, and with `--auto` nobody is watching.
 2. **Watch the pipeline**, if this project has one. A failure that looks transient rather than caused by the change ⇒ retry it **before** digging into the logs. No pipeline ⇒ skip to step 3 and say you did — with nothing between the push and production, that live check is the only gate left.

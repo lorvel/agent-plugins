@@ -1,0 +1,18 @@
+{
+  "description": "Shows the person running /lorvel:task-work which .lorvel/ customisation applies, as the plugin's loader printed it",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(*/scripts/lorvel-load task-work*)",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/lorvel-show\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

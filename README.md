@@ -206,7 +206,15 @@ Claude reads a section's text quoted, under the line that names its place.
 Claude is told to list, early in the run, what applied and which file it came from, and
 what was refused and why. For `/lorvel:task-work` that list is not reliable: a run that
 stops to ask you usually shows it, while one that goes straight through, `--auto` above
-all, often does not. What applied is applied either way.
+all, often does not. So for that command the plugin does not leave it to Claude: its one
+hook, `hooks/hooks.json`, shows you what the loader printed as soon as it has run. In the
+terminal it sits under the loader's call, as `PostToolUse:Bash says: Customisation from
+.lorvel/, …`; the Agent SDK and `--output-format stream-json` carry it as a `system`
+message of subtype `informational`. It holds the loader's own lines, in English, without
+a section's quoted text or the note the loader writes for Claude. The hook starts for that
+call only, and shows nothing it has not checked the way the loader checks its own output.
+A loader call you refuse never runs, so there is nothing for the hook to show: Claude is
+told to say then that customisation is off. What applied is applied either way.
 
 **What the loader refuses.** A script that ships with the plugin,
 `plugins/lorvel/scripts/lorvel-load`, reads these files before Claude sees anything,
@@ -446,6 +454,7 @@ Validate the manifests and run the tests before pushing:
 claude plugin validate .
 sh tests/loader.test.sh
 sh tests/customize.test.sh
+sh tests/show.test.sh
 ruby tests/ids.test.rb
 ```
 

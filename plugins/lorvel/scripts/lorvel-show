@@ -1,0 +1,76 @@
+#!/bin/sh
+# lorvel-show — the plugin's PostToolUse hook (hooks/hooks.json) on the Bash call that runs
+# scripts/lorvel-load for task-work.
+#
+# What the loader prints reaches the model as a tool result, which the person running the command
+# may never open, and the model repeating it is a report it can forget: a run that goes straight to
+# its hand-over often does. This shows them what the loader printed, as a message from the hook,
+# whatever the model writes next: its own lines, as printed, without a section's quoted text or the
+# closing "Sections:" line, which are written for the model.
+#
+# Always exits 0, and prints nothing unless all of this holds: the hook reports a Bash call that is
+# exactly the loader's call for task-work, as SKILL.md writes it, from this plugin's own folder;
+# what that call printed is one of the loader's own outcomes; and its lines pass the same last
+# filter lorvel-load runs before the model reads them. A hook that failed would put an error under
+# the call, and one that guessed could show a line nothing had checked.
+
+set -f
+LC_ALL=C
+export LC_ALL
+here=$(cd "$(dirname "$0")" 2>/dev/null && pwd) || exit 0
+real=$(cd "$here" 2>/dev/null && pwd -P) || real=$here
+# The paths the call may name the loader by: this folder, with and without its symbolic links
+# resolved, and the one Claude Code puts in the skill's text.
+LORVEL_SHOW_PATHS="$here/lorvel-load
+$real/lorvel-load${CLAUDE_PLUGIN_ROOT:+
+$CLAUDE_PLUGIN_ROOT/scripts/lorvel-load}"
+export LORVEL_SHOW_PATHS
+
+header='Customisation from .lorvel/, checked by the lorvel plugin:'
+off='Customisation from .lorvel/ is off for this run: '
+
+out=$(awk -f "$here/lorvel-hook.awk" 2>/dev/null) || exit 0
+[ -n "$out" ] || exit 0
+first=${out%%"
+"*}
+
+if [ "$first" = "$header" ]; then
+  rest=${out#"$header"}
+  rest=${rest#"
+"}
+  [ -n "$rest" ] || exit 0
+  # The size and invisible-character scan first: it caps what the line check below has to read.
+  [ "$(printf '%s\n' "$rest" | od -An -v -tx1 -N 65537 | awk -v limit=65536 -v nonempty=1 -f "$here/lorvel-scan.awk" 2>/dev/null)" = OK ] || exit 0
+  [ "$(printf '%s\n' "$rest" | awk -f "$here/lorvel-token.awk" -f "$here/lorvel-check.awk" 2>/dev/null)" = OK ] || exit 0
+  # A section's line ends with the colon that led into its quoted text, which is not shown.
+  msg=$(printf '%s\n' "$rest" | awk -v h="$header" '
+    BEGIN { print h }
+    substr($0, 1, 2) == "- " { if ($0 ~ /^- (before|after|replace|skip): /) sub(/:$/, ""); print }
+  ')
+else
+  # One of the loader's own lines for each way it can fail, word for word; tests/show.test.sh
+  # holds these to the ones lorvel-load prints.
+  case $out in
+    "${off}the name of the folder this session was opened in has a line break in it, so nothing in .lorvel/ was read." | \
+    "${off}the loader was called for a command it does not know, so nothing in .lorvel/ was read." | \
+    "${off}the loader was not told which folder this session was opened in, so nothing in .lorvel/ was read." | \
+    "${off}the loader could not find its own folder, so nothing in .lorvel/ was applied." | \
+    "${off}the loader failed, so nothing in .lorvel/ was applied.") msg=$out ;;
+    *) exit 0 ;;
+  esac
+fi
+
+# As JSON: every line passed the checks above, so a backslash and a quote are all there is to escape.
+printf '%s\n' "$msg" | awk '
+  {
+    t = ""
+    for (i = 1; i <= length($0); i++) {
+      c = substr($0, i, 1)
+      if (c == "\\" || c == "\"") t = t "\\"
+      t = t c
+    }
+    m = m (NR > 1 ? "\\n" : "") t
+  }
+  END { if (m != "") printf "{\"systemMessage\":\"%s\"}\n", m }
+'
+exit 0

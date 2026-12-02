@@ -203,8 +203,10 @@ gates, the duplicate checks and step 5 of `/lorvel:task-create`, never printing 
 the others the `metadata` marks `locked`. Claude does not do that part and says so.
 Claude reads a section's text quoted, under the line that names its place.
 
-The first reply of every run lists what applied and which file it came from, and what
-was refused and why.
+Claude is told to list, early in the run, what applied and which file it came from, and
+what was refused and why. For `/lorvel:task-work` that list is not reliable: a run that
+stops to ask you usually shows it, while one that goes straight through, `--auto` above
+all, often does not. What applied is applied either way.
 
 **What the loader refuses.** A script that ships with the plugin,
 `plugins/lorvel/scripts/lorvel-load`, reads these files before Claude sees anything,

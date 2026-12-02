@@ -2,13 +2,13 @@
 # lorvel-load <task-work|task-create|task-split> [<session folder>]
 #
 # Reads that command's customisation from <session folder>/.lorvel/, checks it, and prints what
-# applies — or one fixed line when there is none, since Claude Code shows a `!` command that prints
-# nothing as "(Bash completed with no output)". The folder comes from the second argument, or else
-# from the first line of standard input.
+# applies — or one fixed line when there is none, so whoever reads the output never has to guess
+# from silence. The folder comes from the second argument, or else from the first line of standard
+# input.
 #
-# Always exits 0. A `!` command in a skill that exits non-zero cancels the whole command, for
-# everyone who installed the plugin, so any failure in here becomes one line saying customisation
-# is off for this run.
+# Always exits 0. The commands run this through Bash and read what it prints, so every outcome has
+# to be a line they can act on: any failure in here becomes one line saying customisation is off
+# for this run.
 
 header='Customisation from .lorvel/, checked by the lorvel plugin:'
 none='No customisation from .lorvel/ for this command.'

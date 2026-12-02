@@ -29,7 +29,7 @@ export LORVEL_SHOW_PATHS
 header='Customisation from .lorvel/, checked by the lorvel plugin:'
 off='Customisation from .lorvel/ is off for this run: '
 
-out=$(awk -f "$here/lorvel-hook.awk" 2>/dev/null) || exit 0
+out=$(awk -f "$here/lorvel-json.awk" -f "$here/lorvel-hook.awk" 2>/dev/null) || exit 0
 [ -n "$out" ] || exit 0
 first=${out%%"
 "*}

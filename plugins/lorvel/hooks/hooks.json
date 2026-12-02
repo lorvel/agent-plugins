@@ -1,5 +1,5 @@
 {
-  "description": "Shows the person running /lorvel:task-work which .lorvel/ customisation applies, as the plugin's loader printed it",
+  "description": "Shows the person running /lorvel:task-work which .lorvel/ customisation applies, as the plugin's loader printed it, and keeps subagents out of .lorvel/ in a session that has run it",
   "hooks": {
     "PostToolUse": [
       {
@@ -9,6 +9,40 @@
             "type": "command",
             "if": "Bash(*/scripts/lorvel-load task-work*)",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/lorvel-show\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Read(**/.lorvel/**)",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/lorvel-fence\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(*.lorvel*)",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/lorvel-fence\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/lorvel-fence\"",
             "timeout": 10
           }
         ]

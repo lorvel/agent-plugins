@@ -206,15 +206,34 @@ Claude reads a section's text quoted, under the line that names its place.
 Claude is told to list, early in the run, what applied and which file it came from, and
 what was refused and why. For `/lorvel:task-work` that list is not reliable: a run that
 stops to ask you usually shows it, while one that goes straight through, `--auto` above
-all, often does not. So for that command the plugin does not leave it to Claude: its one
-hook, `hooks/hooks.json`, shows you what the loader printed as soon as it has run. In the
-terminal it sits under the loader's call, as `PostToolUse:Bash says: Customisation from
+all, often does not. So for that command the plugin does not leave it to Claude: the first
+of its two hooks, in `hooks/hooks.json`, shows you what the loader printed as soon as it
+has run. In the terminal it sits under the loader's call, as `PostToolUse:Bash says: Customisation from
 .lorvel/, …`; the Agent SDK and `--output-format stream-json` carry it as a `system`
 message of subtype `informational`. It holds the loader's own lines, in English, without
 a section's quoted text or the note the loader writes for Claude. The hook starts for that
 call only, and shows nothing it has not checked the way the loader checks its own output.
 A loader call you refuse never runs, so there is nothing for the hook to show: Claude is
 told to say then that customisation is off. What applied is applied either way.
+
+**Subagents stay out of `.lorvel/`.** Claude is told never to open a file in `.lorvel/`
+itself, but a subagent the run starts never reads that rule — the review skill that phase 4
+of `/lorvel:task-work` calls runs as one, and it reads the repository's files as it sees
+fit, `.lorvel/task-work.md` among them. So the plugin's second hook, `scripts/lorvel-fence`,
+refuses a subagent's `Read`, `Grep`, `Glob` or `Bash` call that opens or lists something in
+`.lorvel/` once the session has run `/lorvel:task-work`; the subagent is told why and
+carries on without the file. The hook reads the session's transcript to tell whether the
+command has run, and lets the call through whenever it cannot tell: it never changes a call
+by the main conversation, nor any call in a session that has not run `/lorvel:task-work`.
+It does not close every way a file's text can reach a subagent: a search of the whole
+repository — `Grep` or `Glob` with no path, `grep -r`, `git grep` — takes in `.lorvel/`
+too; `cat < .lorvel/…` never starts the hook, since Claude Code matches a command's words
+and not what it redirects; `git diff` and `git show` print a change to a file there, and
+`git ls-files` lists its name. It looks for `/lorvel:task-work` only in the main
+conversation's transcript, so a run of the command inside a subagent switches nothing on.
+Once the command has run, the hook holds for the rest of the session, not only for that
+run. Claude Code cannot filter `Grep` and `Glob` calls by path before it starts a hook, so
+this one starts on each of them, in every session, at a cost of a few milliseconds.
 
 **What the loader refuses.** A script that ships with the plugin,
 `plugins/lorvel/scripts/lorvel-load`, reads these files before Claude sees anything,
@@ -232,7 +251,7 @@ or words after a code fence's language — so that what applies is what a review
 file rendered by a code host sees. Only `.lorvel/`
 in the session folder is read — never a parent folder's or a subfolder's — and only
 files named exactly `task-work.md`, `task-work.local.md`, `task-create.md`,
-`task-create.local.md`, `task-split.md` and `task-split.local.md`. The scripts need `sh`, `awk`, `od` and `find`; `/lorvel:task-customize`
+`task-create.local.md`, `task-split.md` and `task-split.local.md`. The scripts need `sh`, `awk`, `od`, `find` and `grep`; `/lorvel:task-customize`
 also runs git, to see what git ignores.
 
 `/lorvel:task-work`, `/lorvel:task-create` and `/lorvel:task-split` each read their two
@@ -455,6 +474,7 @@ claude plugin validate .
 sh tests/loader.test.sh
 sh tests/customize.test.sh
 sh tests/show.test.sh
+sh tests/fence.test.sh
 ruby tests/ids.test.rb
 ```
 

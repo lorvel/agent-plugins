@@ -1,0 +1,44 @@
+#!/bin/sh
+# lorvel-fence — the plugin's PreToolUse hook (hooks/hooks.json) that keeps subagents out of .lorvel/
+# in a session that has run /lorvel:task-work.
+#
+# SKILL.md's loader-only rule holds the thread that reads it: a file in .lorvel/ reaches the model
+# only through the plugin's loader, which checks it first. A subagent that thread starts never reads
+# that rule — the review skill phase 4 calls runs as one — and it reads the repository's files as it
+# sees fit, .lorvel/task-work.md among them. So this hook refuses a subagent's call that opens or
+# lists something in .lorvel/, from the moment the session has called task-work: the user typed the
+# command, or the model called the skill. Nothing else changes: the main thread's calls, and every
+# call in a session that has not run task-work, go through as they would without the plugin.
+#
+# Always exits 0. It refuses only when all of this holds: the hook reports a subagent's call to
+# Read, Grep, Glob or Bash; a path or the command names .lorvel, and the command is not one of the
+# commands' checks for their files by name; and the session's transcript records the call to
+# task-work where only a call writes it — a quote of these words inside a message does not count.
+# Anything it cannot read lets the call through: refusing on a guess would stop work in sessions
+# this hook is not about.
+
+set -f
+LC_ALL=C
+export LC_ALL
+here=$(cd "$(dirname "$0")" 2>/dev/null && pwd) || exit 0
+
+v=$(awk -f "$here/lorvel-json.awk" -f "$here/lorvel-fence.awk" 2>/dev/null) || exit 0
+case $v in
+  "check
+"*) t=${v#"check
+"} ;;
+  *) exit 0 ;;
+esac
+[ -n "$t" ] && [ -f "$t" ] && [ -r "$t" ] || exit 0
+
+# The two places a call to task-work is written: a typed command opens the user's message with its
+# <command-message>, and the model's call is a Skill tool_use. Both sit at the top level of a JSON
+# object, so their quotes are bare; quoted inside any string, they would be \".
+grep -q -F \
+  -e '"content":"<command-message>lorvel:task-work</command-message>' \
+  -e '"text":"<command-message>lorvel:task-work</command-message>' \
+  -e '"skill":"lorvel:task-work"' \
+  -- "$t" 2>/dev/null || exit 0
+
+printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"loader-only: this session runs /lorvel:task-work, and a file in .lorvel/ reaches the model only through the lorvel plugin'"'"'s loader, which checks it first. Do not open or list .lorvel/; carry on without it."}}'
+exit 0

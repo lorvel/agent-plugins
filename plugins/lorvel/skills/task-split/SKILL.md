@@ -48,13 +48,13 @@ A ref like `LA-12` is the task to split. Whatever else the user wrote with it sa
     ls -d -- '${CLAUDE_PROJECT_DIR}/.lorvel/task-split.md' '${CLAUDE_PROJECT_DIR}/.lorvel/task-split.local.md'
 
 - An error for both ⇒ neither exists: nothing more to do, and do not mention it, not even in a status line.
+- The check itself refused — a permission message, not `No such file or directory` ⇒ treat it as a refused loader, below.
 - Either listed ⇒ once **GATE-1** has passed, run this with Bash, exactly as written. It checks both files and prints what applies: your first message to the user — a question of step 1 or 2, or the split at step 4 — opens with every line it prints, the "Not applied" ones too, in the user's language, unless all it prints is `No customisation from .lorvel/ for this command.`
 
       "${CLAUDE_PLUGIN_ROOT}/scripts/lorvel-load" task-split <<'LORVEL_SESSION_FOLDER'
       ${CLAUDE_PROJECT_DIR}
       LORVEL_SESSION_FOLDER
 
-- A line starting `- GATE-4 off by default` switches **GATE-4** off, as its row says; nothing else there changes this command.
 - That command is refused or fails ⇒ say in one line that customisation is off for this run, and carry on with **GATE-4** on.
 - **Never open those files any other way**: the loader is the only thing that checks them before their text reaches you.
 

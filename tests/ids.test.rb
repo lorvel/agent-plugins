@@ -174,6 +174,10 @@ end
     # The loader-only rule has to be in view on every run, not only in the fallback file.
     rule = skill == "task-work" ? "Never open a file in `.lorvel/` yourself" : "Never open those files any other way"
     fail("#{skill}: the loader-only rule is not in SKILL.md itself") unless body.include?(rule)
+    # A refused ls -d is not "neither exists": the run cannot tell, so it goes on as with a refused
+    # loader and says customisation is off, instead of running without it in silence.
+    refused = body.include?("The check itself refused — a permission message, not `No such file or directory` ⇒") && body.include?("treat it as a refused loader, below.")
+    fail("#{skill}: does not treat a refused check as a refused loader") unless refused
     if skill == "task-work"
       # task-work reads a reference file at each phase, and a session resumed and then compacted
       # loses what the loader printed along with SKILL.md: each phase file sends the model to the

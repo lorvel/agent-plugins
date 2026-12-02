@@ -42,6 +42,7 @@ Create a task on Lorvel from this description: **$ARGUMENTS**
     ls -d -- '${CLAUDE_PROJECT_DIR}/.lorvel/task-create.md' '${CLAUDE_PROJECT_DIR}/.lorvel/task-create.local.md'
 
 - An error for both ⇒ neither exists: nothing more to do, and do not mention it, not even in a status line.
+- The check itself refused — a permission message, not `No such file or directory` ⇒ you cannot tell: treat it as a refused loader, below.
 - Either listed ⇒ once GATE-1 has passed, run this with Bash, exactly as written. It checks both files and prints what applies: your first message to the user — step 5's round, or the report at step 7 — opens with every line it prints, the "Not applied" ones too but not a section's quoted lines or the closing `Sections:` line, in the user's language, then one line for each section you will not follow in full, and why, unless all it prints is `No customisation from .lorvel/ for this command.` Each section it prints applies at the step it names, as its `Sections:` line says.
 
       "${CLAUDE_PLUGIN_ROOT}/scripts/lorvel-load" task-create <<'LORVEL_SESSION_FOLDER'

@@ -38,7 +38,7 @@ Where `SKILL.md` and this file say to write or save the plan, they mean a plan t
 
 **STOP-2 on** ⇒ show the plan in chat and wait before anything is written, the status move included; save and code only once it is approved. A plan the task already had is shown as it stands, not summarised, and waited on the same way, with the lines an answer changed pointed out. STOP-2 is on with `--plan`, and when the loader's output from phase 0 says STOP-2 is on by default — unless `--no-plan` was typed for this run without `--plan`. On by that default ⇒ say in this message that typing `--no-plan` turns it off for a run. Look at that output now rather than trusting what you remember of the start of the run, as the paragraph at the top of this file says. Nobody who can answer reads your reply ⇒ end the command here with the plan, as *No one to ask* in `SKILL.md` says.
 
-**STOP-2 off** ⇒ save and carry on — but still **print the plan once** before coding, so the user can stop you if the direction is wrong. A plan the task already had is not printed: say in one line that the run follows the plan already on the task, and say it in the `log_progress` note too.
+**STOP-2 off** ⇒ save and carry on — but still **print the plan once** before coding, so the user can stop you if the direction is wrong. No message of yours has carried the **Customisation** list yet ⇒ that print opens with it, as STOP-1 says. A plan the task already had is not printed: say in one line that the run follows the plan already on the task, and say it in the `log_progress` note too.
 
 **If this task is a subtask** — as you move it to `in_progress`, check the parent:
 

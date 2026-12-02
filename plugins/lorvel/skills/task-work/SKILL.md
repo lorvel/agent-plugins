@@ -78,7 +78,7 @@ The user saying *"let me approve the plan first"* or *"don't code yet"* counts a
 
 - An error for both ⇒ neither exists: work exactly as this file says, and do not mention customisation, not even in a status line.
 - The check itself refused — a permission message, not `No such file or directory` ⇒ you cannot tell: treat it as a refused loader, below.
-- Either listed ⇒ once `get_task` has answered, run this with Bash, exactly as written. It checks both files and prints what applies. The user never sees that output, only what you write, so unless all it prints is `No customisation from .lorvel/ for this command.`, your first message to the user that is more than a status line — a question from a phase 0 guard, your STOP-1 questions, the plan, or the hand-over of the phase you stop in — opens with a short list headed **Customisation**, in the user's language: one item for each line it printed, the `- Not applied:` ones too, saying what that line changes in this run, then one for each section this run will not follow in full, and why. Leave out a section's quoted lines and the closing `Sections:` line.
+- Either listed ⇒ once `get_task` has answered, run this with Bash, exactly as written. It checks both files and prints what applies. The user never sees that output, only what you write, so unless all it prints is `No customisation from .lorvel/ for this command.`, the message in which phase 0 names the task's language and the phase you enter — or a question from a phase 0 guard, if one comes first — opens with a short list headed **Customisation**, in the user's language: one item for each line it printed, the `- Not applied:` ones too, saying what that line changes in this run, then one for each section this run will not follow in full, and why. Leave out a section's quoted lines and the closing `Sections:` line.
 
       "${CLAUDE_PLUGIN_ROOT}/scripts/lorvel-load" task-work <<'LORVEL_SESSION_FOLDER'
       ${CLAUDE_PROJECT_DIR}
@@ -134,7 +134,8 @@ Two more rules hold whatever the flags say.
 3. **Closed guard**: already in the `completed` category ⇒ say so and ask before redoing anything.
 4. **Note the task's language** from what you just read, and say which one you will be working in.
    Everything from here — replies, the plan, every log entry — follows it. Deciding this once, out
-   loud, at the top is what stops a run from drifting into English three logs later.
+   loud, at the top is what stops a run from drifting into English three logs later. Where the
+   loader ran and no guard has asked yet, this message opens with its **Customisation** list.
 5. Work out which phase you are entering, and **say which one**.
 
    `progress_log` may hold only the newest part of the log; `progress_log_total` counts all of it. Fewer entries than the total ⇒ read the rest with `list_progress_log` before picking the phase: any sign the table below turns on — a commit, a live check, how far the work got — may sit in an older entry. Fewer entries and no `list_progress_log` in this session ⇒ **stop and say it is missing**, as step 1 does, rather than pick a phase from a log you know is partial.

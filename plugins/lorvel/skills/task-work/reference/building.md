@@ -43,7 +43,7 @@ Neither means making the check of the checks again from the start. The one break
 
 ## Phase 5 — Hand over
 
-- Summarise for the user: **the files changed, grouped by repo**, plus a suggested commit message.
+- Summarise for the user: **the files changed, grouped by repo**, plus a suggested commit message. Phase 0 ran the loader and no message of yours has carried its **Customisation** list yet ⇒ this summary opens with it, as `SKILL.md` says, `--auto` or not.
 - `log_progress` onto the def this project uses for *code complete, not yet live* — read the vocabulary from the guide; if the project has no such def, say so and stay in `in_progress` rather than inventing one.
 
 That state means **code done, not yet confirmed live**, and it covers both the wait for approval and the deploy that follows. So **`--auto` still enters it**: the flag removes the *waiting*, not the *not yet live*.

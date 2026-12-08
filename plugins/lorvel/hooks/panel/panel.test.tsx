@@ -64,7 +64,15 @@ const SLICE: Json = {
   subtasks: [],
 }
 const LEAF: Json = { ...row('LO-12', 'Fix the login form', 'todo', 'To Do', null), plan: null, progress_log: [], subtasks: [] }
-const TASKS: Record<string, Json> = { 'LO-693': PARENT, 'LO-695': SLICE, 'LO-12': LEAF }
+const CLOSED: Json = { ...row('LO-30', 'An old fix', 'completed', 'Completed', null), plan: '## Steps', progress_log: [], subtasks: [] }
+// Closed, with one subtask still open: its row still offers Work.
+const CLOSED_PARENT: Json = {
+  ...row('LO-40', 'A closed epic', 'completed', 'Completed', null, 0, 1),
+  plan: null,
+  progress_log: [],
+  subtasks: [{ ...row('LO-41', 'A slice left open', 'todo', 'To Do', 'id-LO-40'), position: 1 }],
+}
+const TASKS: Record<string, Json> = { 'LO-693': PARENT, 'LO-695': SLICE, 'LO-12': LEAF, 'LO-30': CLOSED, 'LO-40': CLOSED_PARENT }
 
 /** What `get_task` answers for a ref, and what the panel's own reads get. */
 function getTask(ref: string): Json | undefined {
@@ -112,14 +120,33 @@ function text(value: unknown): { content: { type: string; text: string }[]; isEr
   return { content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }], isError: false }
 }
 
+/** Where the plugin is installed, as `$.process.hookEnv()` names it. */
+const PLUGIN_ROOT = '/plugins/lorvel'
+
+type LoaderAnswer = { exitCode: number; stdout: string } | 'throw'
+
+type EngineOptions = {
+  stored?: Record<string, unknown>
+  isFailing?: boolean
+  gate?: Promise<void>
+  /** What the lorvel loader prints; by default, that the folder has no customisation. */
+  loader?: LoaderAnswer
+  env?: Record<string, string>
+  /** Holds every lorvel command in the session's queue until the test lets it run. */
+  commandGate?: Promise<void>
+  /** Refuses every lorvel command: `$.command.run` rejects. */
+  isRefusing?: boolean
+}
+
 /**
  * Stands for the engine beneath the plugin and for the Lorvel servers: answers
- * the model's MCP calls and the panel's own, and collects what the panel read
- * and which lorvel commands it ran.
+ * the model's MCP calls and the panel's own, and collects what the panel read,
+ * which lorvel commands it ran, and how it ran the loader.
  */
-function engine(on: On, options: { stored?: Record<string, unknown>; isFailing?: boolean; gate?: Promise<void> } = {}) {
+function engine(on: On, options: EngineOptions = {}) {
   const reads: McpCall[] = []
   const sentCommands: string[] = []
+  const loaderRuns: { argv: readonly string[]; stdin: string | undefined }[] = []
   const clock = mock.clock(on)
   const store = new Map<string, unknown>(Object.entries(options.stored ?? {}))
   on('store.get', (_, e) => ({ value: store.get(e.key) }))
@@ -132,12 +159,30 @@ function engine(on: On, options: { stored?: Record<string, unknown>; isFailing?:
   on('session.root', () => ({ value: ROOT }))
   on('command.register', () => ({ value: { command: 'lorvel-panel' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
-  on('command.run', (_, e) => {
+  on('command.run', async (_, e, next) => {
     if (e.command.startsWith('lorvel:')) {
       sentCommands.push(`${e.command} ${e.args}`)
+      // Nothing beneath answers: the run rejects, as an unknown command does.
+      if (options.isRefusing) {
+        return next(e)
+      }
+      if (options.commandGate) {
+        await options.commandGate
+      }
     }
 
     return { text: '' }
+  })
+  on('session.state', (_, e) => ({ status: e.status }))
+  on('process.hookEnv', () => ({ value: options.env ?? { CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT } }))
+  on('process.run', (_, e) => {
+    loaderRuns.push({ argv: e.argv, stdin: e.init?.stdin })
+    const answer = options.loader ?? { exitCode: 0, stdout: 'No customisation from .lorvel/ for this command.\n' }
+    if (answer === 'throw') {
+      throw new Error('spawn ENOENT')
+    }
+
+    return { value: { ...answer, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('mcp.call', async (_, e) => {
     reads.push({ server: e.server, tool: e.tool, args: e.args })
@@ -180,7 +225,7 @@ function engine(on: On, options: { stored?: Record<string, unknown>; isFailing?:
     return { result: text(answer), text: JSON.stringify(answer, null, 2) }
   })
 
-  return { reads, sentCommands, clock, store }
+  return { reads, sentCommands, loaderRuns, clock, store }
 }
 
 async function start($: Engine) {
@@ -405,26 +450,23 @@ test('a word that is not a ref opens nothing', async ($, on) => {
   expect(await bandOn($, 'desktop')).toBeNull()
 })
 
-test('the panel runs no command: no Work, Plan or Split anywhere', async ($, on) => {
+test('reading runs no command: the list has no Work, Plan or Split, and opening a task sends nothing', async ($, on) => {
   const { sentCommands, clock } = engine(on)
   await start($)
   await modelCalls($, SERVERS[0], 'get_task', { task_id: 'LO-12' })
   await panelCommand($, '', clock)
 
   const runs = /^(Work|Plan|Edit plan|Split)$/
-  for (const screen of ['detail', 'list']) {
-    for (const surface of SURFACES) {
-      const ui = await $.ui.mount({ ...PANE, surface })
-      expect((await ui.find({ key: 'back' })) !== undefined).toBe(screen === 'detail')
-      expect(await ui.find({ type: 'Button', text: runs })).toBeUndefined()
-      await ui.unmount()
-    }
-    if (screen === 'detail') {
-      const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-      await ui.press({ key: 'back' })
-      await clock.settle()
-      await ui.unmount()
-    }
+  for (const surface of SURFACES) {
+    await panelCommand($, 'LO-12', clock)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect((await ui.findAll({ type: 'Button', text: runs })).map(one => one.props.key)).toEqual(['work-LO-12', 'plan-LO-12', 'split-LO-12'])
+    await ui.press({ key: 'back' })
+    await clock.settle()
+    expect(await ui.find({ type: 'Button', text: runs })).toBeUndefined()
+    await ui.press({ key: 'open-LO-693' })
+    await clock.settle()
+    await ui.unmount()
   }
   expect(sentCommands).toEqual([])
 })
@@ -535,4 +577,298 @@ test('the latest update reads as a person would say it', () => {
   expect(ago('2026-12-06T12:00:00.000Z', now)).toBe('2 d ago')
   expect(ago('2026-11-20T08:00:00.000Z', now)).toBe('20 Nov 2026')
   expect(gist('\n## Closed: **all three** lines\nmore')).toBe('Closed: all three lines')
+})
+
+// LO-696: the buttons. Each sends its lorvel command as the person would type
+// it; Work opens the launch sheet first, and the sheet previews the very
+// command Run sends.
+
+/** The pane on the detail of `ref`, the task a model's get_task named. */
+async function onDetail($: Engine, ref: string, clock: { settle: () => Promise<void> }, surface: (typeof SURFACES)[number] = 'desktop') {
+  await modelCalls($, SERVERS[0], 'get_task', { task_id: ref })
+  await panelCommand($, '', clock)
+
+  return $.ui.mount({ ...PANE, surface })
+}
+
+type Mounted = Awaited<ReturnType<Engine['ui']['mount']>>
+
+async function textOf(ui: Mounted, text: RegExp): Promise<string | undefined> {
+  return (await ui.find({ type: 'Text', text }))?.text
+}
+
+const COMBOS = [
+  { stop2: 'repo', isAuto: false, args: 'LO-12' },
+  { stop2: 'repo', isAuto: true, args: 'LO-12 --auto' },
+  { stop2: 'plan', isAuto: false, args: 'LO-12 --plan' },
+  { stop2: 'plan', isAuto: true, args: 'LO-12 --plan --auto' },
+  { stop2: 'no-plan', isAuto: false, args: 'LO-12 --no-plan' },
+  { stop2: 'no-plan', isAuto: true, args: 'LO-12 --no-plan --auto' },
+] as const
+
+for (const surface of SURFACES) {
+  test(`[${surface}] the six flag combinations send their args, and the preview is the command sent, byte for byte`, async ($, on) => {
+    const { sentCommands, clock } = engine(on)
+    await start($)
+    const ui = await onDetail($, 'LO-12', clock, surface)
+
+    for (const [index, combo] of COMBOS.entries()) {
+      await ui.press({ key: 'work-LO-12' })
+      await clock.settle()
+      // Opening the sheet runs nothing.
+      expect(sentCommands).toHaveLength(index)
+      await ui.select({ key: 'stop2', value: combo.stop2 })
+      if (combo.isAuto) {
+        await ui.press({ key: 'auto' })
+      }
+      await clock.settle()
+      const preview = await textOf(ui, /^\/lorvel:task-work /)
+      await ui.press({ key: 'run' })
+      await clock.settle()
+      expect(sentCommands[index]).toBe(`lorvel:task-work ${combo.args}`)
+      expect(preview).toBe(`/${sentCommands[index]}`)
+    }
+    await ui.unmount()
+  })
+}
+
+test('the sheet opens with --auto off every time: after Cancel, and after Run', async ($, on) => {
+  const { sentCommands, clock } = engine(on)
+  await start($)
+  const ui = await onDetail($, 'LO-12', clock)
+  const autoLabel = async () => (await ui.find({ key: 'auto' }))?.props.label
+
+  await ui.press({ key: 'work-LO-12' })
+  await clock.settle()
+  expect(await autoLabel()).toMatch(/^\[ \] --auto/)
+  expect(await textOf(ui, /^STOP-1 · Questions first$/)).toBeTruthy()
+  await ui.press({ key: 'auto' })
+  await clock.settle()
+  expect(await autoLabel()).toMatch(/^\[x\] --auto/)
+  expect(await textOf(ui, /^A migration, a deploy pin or production data still waits for you\.$/)).toBeTruthy()
+
+  await ui.press({ key: 'cancel' })
+  await clock.settle()
+  expect(await ui.find({ key: 'run' })).toBeUndefined()
+  await ui.press({ key: 'work-LO-12' })
+  await clock.settle()
+  expect(await autoLabel()).toMatch(/^\[ \] --auto/)
+  expect((await ui.find({ key: 'stop2' }))?.props.value).toBe('repo')
+  expect(await textOf(ui, /^\/lorvel:task-work /)).toBe('/lorvel:task-work LO-12')
+
+  await ui.select({ key: 'stop2', value: 'plan' })
+  await ui.press({ key: 'auto' })
+  await ui.press({ key: 'run' })
+  await clock.settle()
+  await ui.press({ key: 'work-LO-12' })
+  await clock.settle()
+  expect(await autoLabel()).toMatch(/^\[ \] --auto/)
+  expect(await textOf(ui, /^\/lorvel:task-work /)).toBe('/lorvel:task-work LO-12')
+  expect(sentCommands).toEqual(['lorvel:task-work LO-12 --plan --auto'])
+  await ui.unmount()
+})
+
+test('the buttons follow the task: Plan and Split send at once, a split task works per subtask, a closed one runs nothing', async ($, on) => {
+  const { sentCommands, clock } = engine(on)
+  await start($)
+  const runs = { type: 'Button', text: /^(Work|Plan|Edit plan|Split)$/ } as const
+  const keysOf = async (ui: Mounted) => (await ui.findAll(runs)).map(one => `${String(one.props.key)}=${one.text}`)
+
+  // A top-level task with no subtasks and no plan.
+  const ui = await onDetail($, 'LO-12', clock)
+  expect(await keysOf(ui)).toEqual(['work-LO-12=Work', 'plan-LO-12=Plan', 'split-LO-12=Split'])
+  await ui.press({ key: 'plan-LO-12' })
+  await clock.settle()
+  await ui.press({ key: 'split-LO-12' })
+  await clock.settle()
+  expect(sentCommands).toEqual(['lorvel:task-plan LO-12', 'lorvel:task-split LO-12'])
+
+  // A task already split keeps Plan; Work moves to each open subtask.
+  await ui.press({ key: 'back' })
+  await clock.settle()
+  await ui.press({ key: 'open-LO-693' })
+  await clock.settle()
+  expect(await keysOf(ui)).toEqual(['plan-LO-693=Edit plan', 'work-LO-696=Work', 'work-LO-695=Work'])
+  expect(await textOf(ui, /^Already split: Work runs on each subtask below\.$/)).toBeTruthy()
+  // The sheet of a subtask the panel holds only as a row still has its title,
+  // and Cancel goes back to the parent that opened it.
+  await ui.press({ key: 'work-LO-696' })
+  await clock.settle()
+  expect(await textOf(ui, /^WORK · LO-696$/)).toBeTruthy()
+  expect(await textOf(ui, /^Buttons that run commands$/)).toBeTruthy()
+  await ui.press({ key: 'cancel' })
+  await clock.settle()
+  expect(await textOf(ui, /^Task panel in Claude Code$/)).toBeTruthy()
+
+  // A subtask: Work and Plan, no Split.
+  await ui.press({ key: 'open-LO-695' })
+  await clock.settle()
+  expect(await keysOf(ui)).toEqual(['work-LO-695=Work', 'plan-LO-695=Plan'])
+  await ui.unmount()
+
+  // A closed task.
+  const closed = await onDetail($, 'LO-30', clock)
+  expect(await keysOf(closed)).toEqual([])
+  await closed.unmount()
+  expect(sentCommands).toEqual(['lorvel:task-plan LO-12', 'lorvel:task-split LO-12'])
+})
+
+test('Run pins the band to its task, as a typed /lorvel:task-work does', async ($, on) => {
+  const { sentCommands, clock } = engine(on)
+  await start($)
+  const ui = await onDetail($, 'LO-693', clock)
+  expect(await bandOn($, 'desktop')).toMatch(/^(. · )?LO-693 · /)
+
+  await ui.press({ key: 'work-LO-695' })
+  await clock.settle()
+  await ui.press({ key: 'run' })
+  await clock.settle()
+  expect(sentCommands).toEqual(['lorvel:task-work LO-695'])
+  expect(await bandOn($, 'desktop')).toMatch(/^(. · )?LO-695 · /)
+  // Back on the parent whose row opened the sheet; the band holds the subtask
+  // against the model's calls.
+  expect(await textOf(ui, /^Task panel in Claude Code$/)).toBeTruthy()
+  await modelCalls($, SERVERS[0], 'get_task', { task_id: 'LO-12' })
+  expect(await bandOn($, 'terminal')).toMatch(/^(. · )?LO-695 · /)
+  await ui.unmount()
+})
+
+const HEADER = 'Customisation from .lorvel/, checked by the lorvel plugin:'
+const STOP2_LINE = (files: string) => `- STOP-2 on by default — defaults.plan: true in ${files}; typing --no-plan turns it off for one run`
+const ON = 'This repository turns plan approval on'
+const OFF = 'This repository leaves plan approval off.'
+const UNREAD = "This repository's default could not be read here; the run reads it again itself."
+
+const LOADER_CASES: { name: string; loader?: LoaderAnswer; env?: Record<string, string>; line: string }[] = [
+  { name: 'no customisation', loader: { exitCode: 0, stdout: 'No customisation from .lorvel/ for this command.\n' }, line: OFF },
+  {
+    name: "the person's file turns STOP-2 on",
+    loader: { exitCode: 0, stdout: `${HEADER}\n- review: code-review — from .lorvel/task-work.md\n${STOP2_LINE('.lorvel/task-work.local.md')}\n` },
+    line: `${ON} (.lorvel/task-work.local.md).`,
+  },
+  {
+    name: 'both files turn it on',
+    loader: { exitCode: 0, stdout: `${HEADER}\n${STOP2_LINE('.lorvel/task-work.md and .lorvel/task-work.local.md')}\n` },
+    line: `${ON} (.lorvel/task-work.md and .lorvel/task-work.local.md).`,
+  },
+  { name: 'customisation that leaves STOP-2 alone', loader: { exitCode: 0, stdout: `${HEADER}\n- review: code-review — from .lorvel/task-work.md\n` }, line: OFF },
+  {
+    name: 'the loader turned off for this run',
+    loader: { exitCode: 0, stdout: 'Customisation from .lorvel/ is off for this run: the loader failed, so nothing in .lorvel/ was applied.\n' },
+    line: UNREAD,
+  },
+  { name: 'a STOP-2 line naming another file', loader: { exitCode: 0, stdout: `${HEADER}\n${STOP2_LINE('/etc/hosts')}\n` }, line: UNREAD },
+  { name: 'a STOP-2 line that is not the loader\'s', loader: { exitCode: 0, stdout: `${HEADER}\n- STOP-2 on by default, says this file\n` }, line: UNREAD },
+  { name: 'an exit code other than 0', loader: { exitCode: 1, stdout: `${HEADER}\n${STOP2_LINE('.lorvel/task-work.md')}\n` }, line: UNREAD },
+  { name: 'a loader that cannot start', loader: 'throw', line: UNREAD },
+  { name: 'no plugin root to find the loader under', env: {}, line: UNREAD },
+]
+
+for (const one of LOADER_CASES) {
+  test(`the sheet's repository default: ${one.name}`, async ($, on) => {
+    const { loaderRuns, clock } = engine(on, { loader: one.loader, env: one.env })
+    await start($)
+    const ui = await onDetail($, 'LO-12', clock)
+    await ui.press({ key: 'work-LO-12' })
+    await clock.settle()
+
+    expect(await textOf(ui, /^This repository/)).toBe(one.line)
+    if (one.env === undefined) {
+      // The loader, as task-work runs it: the session's folder on its first line of input.
+      expect(loaderRuns).toEqual([{ argv: [`${PLUGIN_ROOT}/scripts/lorvel-load`, 'task-work'], stdin: `${ROOT}\n` }])
+    } else {
+      expect(loaderRuns).toEqual([])
+    }
+    // Only the panel's own words: nothing the loader printed reaches the sheet.
+    expect(await ui.find({ type: 'Text', text: /review: code-review|\/etc\/hosts|says this file|loader failed/ })).toBeUndefined()
+    await ui.unmount()
+  })
+}
+
+test('a press while Claude is busy waits in the queue: the pane says so, and offers nothing to send twice', async ($, on) => {
+  let release = () => {}
+  const commandGate = new Promise<void>(resolve => {
+    release = resolve
+  })
+  const { sentCommands, clock } = engine(on, { commandGate })
+  await start($)
+  const ui = await onDetail($, 'LO-12', clock)
+  const sendButtons = async () => (await ui.findAll({ type: 'Button', text: /^(Work|Plan|Edit plan|Split|Run)$/ })).length
+
+  await $.session.state({ status: 'busy' })
+  await clock.settle()
+  expect(await textOf(ui, /^Claude is busy: what you press waits until it is free\.$/)).toBeTruthy()
+  expect(await sendButtons()).toBe(3)
+
+  await ui.press({ key: 'plan-LO-12' })
+  await clock.settle()
+  expect(await textOf(ui, /^Queued: \/lorvel:task-plan LO-12$/)).toBeTruthy()
+  expect(await sendButtons()).toBe(0)
+
+  // The session takes it: the queue line goes, and the buttons come back.
+  release()
+  await clock.settle()
+  await $.session.state({ status: 'idle' })
+  await clock.settle()
+  expect(await textOf(ui, /^Queued: /)).toBeUndefined()
+  expect(await textOf(ui, /^Claude is busy/)).toBeUndefined()
+  expect(await sendButtons()).toBe(3)
+  expect(sentCommands).toEqual(['lorvel:task-plan LO-12'])
+  await ui.unmount()
+})
+
+test('a command the session refuses says so, and Dismiss clears it', async ($, on) => {
+  const { sentCommands, clock } = engine(on, { isRefusing: true })
+  await start($)
+  const ui = await onDetail($, 'LO-12', clock)
+
+  await ui.press({ key: 'split-LO-12' })
+  await clock.settle()
+  expect(await textOf(ui, /^Could not send \/lorvel:task-split LO-12: ./)).toBeTruthy()
+  expect(await ui.find({ key: 'split-LO-12' })).toBeTruthy()
+  await ui.press({ key: 'dismiss' })
+  await clock.settle()
+  expect(await textOf(ui, /^Could not send/)).toBeUndefined()
+  expect(sentCommands).toEqual(['lorvel:task-split LO-12'])
+  await ui.unmount()
+})
+
+test('a reload while a command waits leaves no queue behind that would hide the buttons', async ($, on) => {
+  // The session never takes the command: a reload drops the send that waited on it.
+  const commandGate = new Promise<void>(() => {})
+  const { clock } = engine(on, { commandGate })
+  await start($)
+  const ui = await onDetail($, 'LO-12', clock)
+
+  await ui.press({ key: 'plan-LO-12' })
+  await clock.settle()
+  expect(await textOf(ui, /^Queued: \/lorvel:task-plan LO-12$/)).toBeTruthy()
+  expect(await ui.find({ key: 'work-LO-12' })).toBeUndefined()
+
+  // A reload runs session.start again, and keeps $.state.
+  await start($)
+  await clock.settle()
+  expect(await textOf(ui, /^Queued: /)).toBeUndefined()
+  expect(await ui.find({ key: 'work-LO-12' })).toBeTruthy()
+  await ui.unmount()
+})
+
+test("a closed task's screen still says what became of a subtask's Run", async ($, on) => {
+  const { sentCommands, clock } = engine(on, { isRefusing: true })
+  await start($)
+  const ui = await onDetail($, 'LO-40', clock)
+  expect(await ui.find({ key: 'plan-LO-40' })).toBeUndefined()
+
+  await ui.press({ key: 'work-LO-41' })
+  await clock.settle()
+  await ui.press({ key: 'run' })
+  await clock.settle()
+  expect(sentCommands).toEqual(['lorvel:task-work LO-41'])
+  // Back on the closed parent, which runs nothing itself.
+  expect(await textOf(ui, /^A closed epic$/)).toBeTruthy()
+  expect(await textOf(ui, /^Could not send \/lorvel:task-work LO-41: ./)).toBeTruthy()
+  await ui.press({ key: 'dismiss' })
+  await clock.settle()
+  expect(await textOf(ui, /^Could not send/)).toBeUndefined()
+  await ui.unmount()
 })

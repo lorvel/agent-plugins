@@ -1,10 +1,24 @@
 // The pane: which screen to draw.
 import { isDetail } from '../data'
 import { detailView } from './detail'
+import { launchView } from './launch'
 import { listView } from './list'
 import type { El, PanelActions, PanelModel } from './model'
 import { LIST_FETCH, isFetching } from './model'
 import { errorView, noServerView, pendingView } from './states'
+
+/** A task's title from what the panel holds: its own answer, or its row in a parent's. */
+function titleOf(model: PanelModel, ref: string): string | null {
+  const known = model.tasks[ref]
+  if (known !== undefined) {
+    return known.title
+  }
+  const row = Object.values(model.tasks)
+    .flatMap(task => (isDetail(task) ? task.subtasks : []))
+    .find(one => one.ref === ref)
+
+  return row?.title ?? null
+}
 
 export function paneView(el: El, model: PanelModel, actions: PanelActions) {
   const { server, view, fetch } = model
@@ -18,6 +32,9 @@ export function paneView(el: El, model: PanelModel, actions: PanelActions) {
   }
 
   const ref = view.ref
+  if (view.screen === 'launch') {
+    return launchView(el, model, actions, ref, titleOf(model, ref))
+  }
   const task = model.tasks[ref]
   const problem = fetch.kind === 'error' && fetch.what === ref ? fetch.message : null
   if (task && isDetail(task)) {

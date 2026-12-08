@@ -40,9 +40,37 @@ export type TaskDetail = TaskRow & {
 /** What the panel knows of one task: the whole of it, or the row an answer carried. */
 export type KnownTask = TaskRow | TaskDetail
 
-/** Which screen the pane shows, and for which task. */
-export type Screen = 'list' | 'detail'
-export type PanelView = { screen: Screen; ref: string | null }
+/**
+ * Which screen the pane shows, and for which task: `launch` is Work's launch
+ * sheet, and `from` the task whose screen opened it, where Cancel and Run go back.
+ */
+export type Screen = 'list' | 'detail' | 'launch'
+export type PanelView = { screen: Screen; ref: string | null; from?: string }
+
+/** STOP-2 on the launch sheet: the repository's default, `--plan`, or `--no-plan`. */
+export type Stop2 = 'repo' | 'plan' | 'no-plan'
+
+/**
+ * What the launch sheet holds for one run. `--auto` starts off every time the
+ * sheet opens: it is the person's say-so for one run, never remembered.
+ */
+export type LaunchChoice = { stop2: Stop2; isAuto: boolean }
+
+/**
+ * STOP-2 as this repository sets it, read through the lorvel loader: on, by the
+ * `.lorvel/` files named; off; or unknown, when the loader could not be run or
+ * printed anything but its own fixed lines.
+ */
+export type RepoDefault = { kind: 'reading' } | { kind: 'on'; files: string } | { kind: 'off' } | { kind: 'unknown' }
+
+/**
+ * The command a button sent, as the person would type it: `queued` from the
+ * press until the session takes it, `failed` when it was refused.
+ */
+export type Sending = { line: string; state: 'queued' } | { line: string; state: 'failed'; message: string } | null
+
+/** What the session is doing, as its last `session.state` said. */
+export type SessionStatus = 'busy' | 'waiting' | 'idle'
 
 /**
  * The task this session works on, and what said so: a command holds it until
@@ -68,6 +96,10 @@ declare module 'claude-code' {
       tasks: Record<string, KnownTask>
       list: TaskList | null
       fetch: Fetch
+      launch: LaunchChoice
+      repo: RepoDefault
+      sending: Sending
+      session: SessionStatus
     }
   }
 }

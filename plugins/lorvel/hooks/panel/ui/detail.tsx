@@ -1,11 +1,18 @@
 // One task: its status, whether it has a plan, its subtasks in the order they
-// are worked, its newest log entry, and its link. The panel runs nothing yet:
-// the buttons that run the lorvel commands come with LO-696.
+// are worked, its newest log entry, and its link; and the buttons that run the
+// lorvel commands on it. A task already split is worked one subtask at a time:
+// it keeps Plan, and Work moves to each open subtask's row. A subtask cannot be
+// split, and a closed task runs nothing.
 import { isDetail } from '../data'
 import type { KnownTask, SubtaskRow, TaskDetail } from '../data'
 import type { El, PanelActions, PanelModel } from './model'
-import { isFetching } from './model'
+import { canSend, isFetching } from './model'
 import { STATUS_MARK, STATUS_TONE, ago, gist, ownStatus } from './parts'
+import { sendingView } from './sending'
+
+function isClosed(task: { status: string }): boolean {
+  return task.status === 'completed' || task.status === 'dropped'
+}
 
 /** `Subtask 2/6 of LO-693`: where a subtask sits in the order its parent's subtasks are worked. */
 function placeOf(task: TaskDetail, parent: KnownTask | undefined): string {
@@ -20,17 +27,48 @@ function placeOf(task: TaskDetail, parent: KnownTask | undefined): string {
   return `Subtask ${index + 1}/${parent.subtasks.length} of ${parent.ref}`
 }
 
-function subtaskRow(el: El, actions: PanelActions, row: SubtaskRow) {
+function subtaskRow(el: El, model: PanelModel, actions: PanelActions, row: SubtaskRow) {
   const { Box, Button, Text } = el
-  const isClosed = row.status === 'completed' || row.status === 'dropped'
+  const isDone = isClosed(row)
 
   return (
     <Box key={`sub-${row.ref}`} columnGap={1} alignItems="flex-start">
       <Text color={STATUS_TONE[row.status]}>{STATUS_MARK[row.status]}</Text>
       <Button key={`open-${row.ref}`} label={row.ref} dimColor onPress={() => actions.openTask(row.ref)} />
       <Box flexGrow={1} flexShrink={1}>
-        <Text dimColor={isClosed}>{row.title}</Text>
+        <Text dimColor={isDone}>{row.title}</Text>
       </Box>
+      {/* Work alone: a subtask's plan is written from its own screen (its ref opens it). */}
+      {!isDone && canSend(model) && <Button key={`work-${row.ref}`} label="Work" onPress={() => actions.work(row.ref)} />}
+    </Box>
+  )
+}
+
+function taskButtons(el: El, model: PanelModel, actions: PanelActions, task: TaskDetail) {
+  const { Box, Button, Text } = el
+  const status = sendingView(el, model, actions)
+  // A closed task runs nothing, but an open subtask's Work on its screen can.
+  if (isClosed(task) || !canSend(model)) {
+    return status
+  }
+  const isSplit = task.subtasks.length > 0
+  const isSubtask = task.parent_id !== null
+
+  return (
+    <Box flexDirection="column" rowGap="sm">
+      <Box columnGap={1}>
+        {!isSplit && <Button key={`work-${task.ref}`} variant="primary" label="Work" onPress={() => actions.work(task.ref)} />}
+        <Button key={`plan-${task.ref}`} label={task.plan ? 'Edit plan' : 'Plan'} onPress={() => actions.plan(task.ref)} />
+        {!isSplit && !isSubtask && (
+          <Button key={`split-${task.ref}`} label="Split" onPress={() => actions.split(task.ref)} />
+        )}
+      </Box>
+      {isSplit && (
+        <Text size="footnote" dimColor>
+          Already split: Work runs on each subtask below.
+        </Text>
+      )}
+      {status}
     </Box>
   )
 }
@@ -78,6 +116,7 @@ export function detailView(el: El, model: PanelModel, actions: PanelActions, tas
           </Text>
         </Box>
       </Box>
+      {taskButtons(el, model, actions, task)}
       {task.rollup && (
         <Box flexDirection="column" rowGap="sm">
           <Progress
@@ -87,7 +126,7 @@ export function detailView(el: El, model: PanelModel, actions: PanelActions, tas
             valueText={`${task.rollup.completed}/${task.rollup.total} done`}
             color="success"
           />
-          {task.subtasks.map(row => subtaskRow(el, actions, row))}
+          {task.subtasks.map(row => subtaskRow(el, model, actions, row))}
         </Box>
       )}
       {latest && (

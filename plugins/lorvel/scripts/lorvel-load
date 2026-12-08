@@ -10,6 +10,9 @@
 # to be a line they can act on: any failure in here becomes one line saying customisation is off
 # for this run. For task-work, lorvel-show then shows the person what this printed; it knows the
 # header below and each "off" line word for word, and tests/show.test.sh fails when they drift.
+# The task panel's launch sheet runs it as well, and reads the header, the "No customisation" line
+# and the STOP-2 line word for word (hooks/panel/run/repo.ts); tests/loader.test.sh fails when they
+# drift.
 
 header='Customisation from .lorvel/, checked by the lorvel plugin:'
 none='No customisation from .lorvel/ for this command.'

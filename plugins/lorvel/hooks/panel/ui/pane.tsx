@@ -5,6 +5,7 @@ import { launchView } from './launch'
 import { listView } from './list'
 import type { El, PanelActions, PanelModel } from './model'
 import { LIST_FETCH, isFetching } from './model'
+import { runningView } from './running'
 import { errorView, noServerView, pendingView } from './states'
 
 /** A task's title from what the panel holds: its own answer, or its row in a parent's. */
@@ -34,6 +35,10 @@ export function paneView(el: El, model: PanelModel, actions: PanelActions) {
   const ref = view.ref
   if (view.screen === 'launch') {
     return launchView(el, model, actions, ref, titleOf(model, ref))
+  }
+  // A run another command has since replaced shows its task instead.
+  if (view.screen === 'running' && model.run !== null && model.run.ref === ref) {
+    return runningView(el, model, actions, model.run, titleOf(model, ref))
   }
   const task = model.tasks[ref]
   const problem = fetch.kind === 'error' && fetch.what === ref ? fetch.message : null

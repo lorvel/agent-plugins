@@ -2,6 +2,7 @@ import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
+import { isGitCommit, isGitPush } from './run'
 import { ago, gist } from './ui/parts'
 
 // LO-695: the panel on Lorvel's answers. It learns the server from the model's
@@ -136,6 +137,27 @@ type EngineOptions = {
   commandGate?: Promise<void>
   /** Refuses every lorvel command: `$.command.run` rejects. */
   isRefusing?: boolean
+  /** How the person answers each question asked of them, in turn: a label, or `dismiss` to close the dialog. */
+  answers?: string[]
+  /** Holds every question until the test lets the person answer. */
+  askGate?: Promise<void>
+}
+
+/** A project's status defs, as log_progress lands a task on them. */
+const DEFS: Record<string, { status: string; label: string }> = {
+  todo: { status: 'todo', label: 'To Do' },
+  in_progress: { status: 'in_progress', label: 'In Progress' },
+  ready_for_production: { status: 'in_progress', label: 'Ready for Production' },
+  completed: { status: 'completed', label: 'Completed' },
+  dropped: { status: 'dropped', label: 'Dropped' },
+}
+
+/** A task row as a log_progress with `status` or `status_slug` leaves it. */
+function moved(taskRow: Json, args: Json): Json {
+  const slug = typeof args.status_slug === 'string' ? args.status_slug : typeof args.status === 'string' ? args.status : null
+  const def = slug === null ? undefined : DEFS[slug]
+
+  return def === undefined || slug === null ? taskRow : { ...taskRow, status: def.status, status_def: { slug, label: def.label } }
 }
 
 /**
@@ -146,6 +168,10 @@ type EngineOptions = {
 function engine(on: On, options: EngineOptions = {}) {
   const reads: McpCall[] = []
   const sentCommands: string[] = []
+  /** The Bash commands that ran, and the questions asked of the person. */
+  const ran: string[] = []
+  const asks: string[] = []
+  const answers = [...(options.answers ?? [])]
   const loaderRuns: { argv: readonly string[]; stdin: string | undefined }[] = []
   const clock = mock.clock(on)
   const store = new Map<string, unknown>(Object.entries(options.stored ?? {}))
@@ -201,6 +227,26 @@ function engine(on: On, options: EngineOptions = {}) {
     return { value: task ? text(task) : { content: [{ type: 'text', text: 'Task not found' }], isError: true } }
   })
   on('tool.call', { tool: 'Skill' }, () => ({ result: { success: true }, text: 'Launching skill' }))
+  on('tool.call', { tool: 'Bash' }, (_, e) => {
+    ran.push(e.command)
+
+    return { result: { stdout: '', stderr: '', interrupted: false }, text: '' }
+  })
+  on('tool.call', { tool: 'Edit' }, () => ({ result: {}, text: 'The file has been updated.' }))
+  // The person at the AskUserQuestion dialog, which $.ui.ask opens too.
+  on('tool.call', { tool: 'AskUserQuestion' }, async (_, e) => {
+    const question = e.questions[0]?.question ?? ''
+    asks.push(question)
+    if (options.askGate) {
+      await options.askGate
+    }
+    const answer = answers.shift() ?? 'dismiss'
+    if (answer === 'dismiss') {
+      throw new Error('The person closed the dialog')
+    }
+
+    return { result: { questions: e.questions, answers: { [question]: answer } }, text: answer }
+  })
   // The model's MCP calls, as their servers answer them.
   on('tool.call', { tool: /^mcp__/ }, (_, e) => {
     const name = e.tool.split('__').pop()
@@ -215,7 +261,7 @@ function engine(on: On, options: EngineOptions = {}) {
     const { body: _body, plan: _plan, subtasks: _subtasks, progress_log: _log, ...taskRow } = task
     const answer =
       name === 'log_progress'
-        ? { task: { ...taskRow, status: args.status ?? taskRow.status, status_def: args.status === 'completed' ? { slug: 'completed', label: 'Completed' } : taskRow.status_def }, entry: { id: 'e9' }, status_changed: args.status !== undefined }
+        ? { task: moved(taskRow, args), entry: { id: 'e9' }, status_changed: args.status !== undefined || args.status_slug !== undefined }
         : name === 'update_task'
           ? 'plan' in args
             ? { ...taskRow, plan: args.plan }
@@ -225,7 +271,7 @@ function engine(on: On, options: EngineOptions = {}) {
     return { result: text(answer), text: JSON.stringify(answer, null, 2) }
   })
 
-  return { reads, sentCommands, loaderRuns, clock, store }
+  return { reads, sentCommands, loaderRuns, clock, store, ran, asks }
 }
 
 async function start($: Engine) {
@@ -871,4 +917,397 @@ test("a closed task's screen still says what became of a subtask's Run", async (
   await clock.settle()
   expect(await textOf(ui, /^Could not send/)).toBeUndefined()
   await ui.unmount()
+})
+
+// LO-697: following a run of /lorvel:task-work, and the brake before push. The
+// panel sees a run only through the calls that reach its hooks, so each test
+// feeds it the calls a run makes, and reads the phases and gates it draws.
+
+/** A tool the model calls, on the main loop unless the input names an agent; what the call got back. */
+async function modelTool($: Engine, input: Json) {
+  return $.tool.call(input as Parameters<Engine['tool']['call']>[0])
+}
+
+type SheetRun = { stop2?: 'repo' | 'plan' | 'no-plan'; isAuto?: boolean; isBrakeOff?: boolean }
+
+/** Work on LO-12, the sheet set as asked (the brake as it opens, on, unless `isBrakeOff`), then Run. */
+async function runFromSheet(ui: Mounted, clock: { settle: () => Promise<void> }, sheet: SheetRun = {}) {
+  await ui.press({ key: 'work-LO-12' })
+  await clock.settle()
+  await ui.select({ key: 'stop2', value: sheet.stop2 ?? 'repo' })
+  if (sheet.isAuto) {
+    await ui.press({ key: 'auto' })
+  }
+  if (sheet.isBrakeOff) {
+    await ui.press({ key: 'brake' })
+  }
+  await ui.press({ key: 'run' })
+  await clock.settle()
+}
+
+/** The phase list as marks and numbers: `✓0 ▶1 ·2 …`. */
+async function phasesOf(ui: Mounted): Promise<string> {
+  const lines = await ui.findAll({ type: 'Text', text: /^[✓▶⏸·] \d / })
+
+  return lines.map(one => one.text.split(' ').slice(0, 2).join('')).join(' ')
+}
+
+async function gatesOf(ui: Mounted): Promise<string[]> {
+  return (await ui.findAll({ type: 'Text', text: /^STOP-\d / })).map(one => one.text)
+}
+
+const PUSH_ASK = 'git push is about to run for LO-12. Let it push?'
+
+test('a run sent with --auto: each step of the chain moves the phase list', async ($, on) => {
+  const { ran, asks, clock } = engine(on, { answers: ['Push'] })
+  await start($)
+  const ui = await onDetail($, 'LO-12', clock)
+  await runFromSheet(ui, clock, { isAuto: true })
+
+  // Back on the task, one line for the run; Show run opens it.
+  expect(await textOf(ui, /^Run · /)).toBe('Run · ▶ 0 Locate')
+  await ui.press({ key: 'show-run' })
+  await clock.settle()
+  expect(await textOf(ui, /^RUN · LO-12$/)).toBeTruthy()
+  expect(await textOf(ui, /^\/lorvel:task-work /)).toBe('/lorvel:task-work LO-12 --auto')
+  expect(await phasesOf(ui)).toBe('▶0 ·1 ·2 ·3 ·4 ·5 ·6')
+  expect(await textOf(ui, /^· 1 /)).toBe('· 1 Read and analyse (estimated) · STOP-1')
+  expect(await gatesOf(ui)).toEqual(['STOP-1 on', 'STOP-2 off', 'STOP-3 off'])
+  expect(await textOf(ui, /^Brake · /)).toBe('Brake · armed: asks you before git push runs')
+
+  await $.session.state({ status: 'busy' })
+  await modelCalls($, SERVERS[0], 'get_task', { task_id: 'LO-12' })
+  await clock.settle()
+  expect(await phasesOf(ui)).toBe('✓0 ▶1 ·2 ·3 ·4 ·5 ·6')
+
+  // Another task's call, and a subagent's, move nothing.
+  await modelCalls($, SERVERS[0], 'log_progress', { task_id: 'LO-693', note: 'x', status: 'in_progress' })
+  await modelCalls($, SERVERS[0], 'log_progress', { task_id: 'LO-12', note: 'x', status: 'in_progress' }, 'agent-1')
+  await modelTool($, { tool: 'Edit', file_path: '/work/project/a.ts', old_string: 'a', new_string: 'b', agentId: 'agent-1' })
+  await clock.settle()
+  expect(await phasesOf(ui)).toBe('✓0 ▶1 ·2 ·3 ·4 ·5 ·6')
+
+  await modelCalls($, SERVERS[0], 'log_progress', { task_id: 'LO-12', note: 'Plan saved', status: 'in_progress' })
+  await clock.settle()
+  expect(await phasesOf(ui)).toBe('✓0 ✓1 ✓2 ▶3 ·4 ·5 ·6')
+  expect(await gatesOf(ui)).toEqual(['STOP-1 passed', 'STOP-2 off', 'STOP-3 off'])
+  expect(await bandOn($, 'desktop')).toMatch(/LO-12 · ▶ 3 Implement \(est\.\)/)
+
+  await modelTool($, { tool: 'Edit', file_path: '/work/project/a.ts', old_string: 'a', new_string: 'b' })
+  await modelTool($, { tool: 'Skill', skill: 'code-review', args: 'high' })
+  await clock.settle()
+  expect(await phasesOf(ui)).toBe('✓0 ✓1 ✓2 ✓3 ▶4 ·5 ·6')
+
+  await modelCalls($, SERVERS[0], 'log_progress', { task_id: 'LO-12', note: 'Hand-over', status_slug: 'ready_for_production' })
+  await clock.settle()
+  expect(await phasesOf(ui)).toBe('✓0 ✓1 ✓2 ✓3 ✓4 ▶5 ·6')
+
+  // A commit is no push: the brake lets it through unasked.
+  await modelTool($, { tool: 'Bash', command: 'git add -A && git commit -m "Fix the login form"' })
+  await clock.settle()
+  expect(await phasesOf(ui)).toBe('✓0 ✓1 ✓2 ✓3 ✓4 ✓5 ▶6')
+  expect(asks).toEqual([])
+
+  await modelTool($, { tool: 'Bash', command: 'git push origin main' })
+  expect(asks).toEqual([PUSH_ASK])
+
+  await modelCalls($, SERVERS[0], 'log_progress', { task_id: 'LO-12', note: 'Live', status: 'completed' })
+  await clock.settle()
+  expect(await phasesOf(ui)).toBe('✓0 ✓1 ✓2 ✓3 ✓4 ✓5 ✓6')
+  expect(await textOf(ui, /^Done: /)).toBe('Done: the task is closed.')
+  expect(await textOf(ui, /^Brake · /)).toBeUndefined()
+  expect(ran).toEqual(['git add -A && git commit -m "Fix the login form"', 'git push origin main'])
+  await ui.unmount()
+})
+
+test('a run that stops says where: STOP-2 for --plan, STOP-1 after a question, STOP-3 at the hand-over, else the chat', async ($, on) => {
+  const { clock } = engine(on, { answers: ['Option A'] })
+  await start($)
+  await modelCalls($, SERVERS[0], 'get_task', { task_id: 'LO-12' })
+  const ui = await onDetail($, 'LO-12', clock)
+  // Typed with --plan: the turn ends after the read, at the plan's approval.
+  await $.command.run({ command: 'lorvel:task-work', args: 'LO-12 --plan', ...TYPED })
+  await clock.settle()
+  await ui.press({ key: 'show-run' })
+  await clock.settle()
+  // Taken, but its turn has not begun: it waits on nothing yet.
+  expect(await phasesOf(ui)).toBe('▶0 ·1 ·2 ·3 ·4 ·5 ·6')
+  await $.session.state({ status: 'busy' })
+  await modelCalls($, SERVERS[0], 'get_task', { task_id: 'LO-12' })
+  await $.session.state({ status: 'idle' })
+  await clock.settle()
+  expect(await phasesOf(ui)).toBe('✓0 ✓1 ⏸2 ·3 ·4 ·5 ·6')
+  expect(await gatesOf(ui)).toEqual(['STOP-1 on', 'STOP-2 waiting for you', 'STOP-3 on'])
+  expect(await textOf(ui, /approval in the chat/)).toBe('The plan is waiting for your approval in the chat.')
+  expect(await bandOn($, 'terminal')).toMatch(/LO-12 · ⏸ 2 Plan · STOP-2/)
+
+  // A question asked first: the run waits at STOP-1.
+  await $.session.state({ status: 'busy' })
+  await modelTool($, { tool: 'AskUserQuestion', questions: [{ question: 'Which form?', header: 'Form', multiSelect: false, options: [{ label: 'Option A', description: 'a' }, { label: 'Option B', description: 'b' }] }] })
+  await $.session.state({ status: 'idle' })
+  await clock.settle()
+  expect(await phasesOf(ui)).toBe('✓0 ⏸1 ·2 ·3 ·4 ·5 ·6')
+  expect(await gatesOf(ui)).toEqual(['STOP-1 waiting for you', 'STOP-2 on', 'STOP-3 on'])
+
+  // Typed with no flag, in a repository that leaves STOP-2 off, to the hand-over.
+  await $.command.run({ command: 'lorvel:task-work', args: 'LO-12', ...TYPED })
+  await $.session.state({ status: 'busy' })
+  await modelCalls($, SERVERS[0], 'get_task', { task_id: 'LO-12' })
+  await modelCalls($, SERVERS[0], 'log_progress', { task_id: 'LO-12', note: 'Plan saved', status: 'in_progress' })
+  await modelTool($, { tool: 'Edit', file_path: '/work/project/a.ts', old_string: 'a', new_string: 'b' })
+  await modelCalls($, SERVERS[0], 'log_progress', { task_id: 'LO-12', note: 'Hand-over', status_slug: 'ready_for_production' })
+  await $.session.state({ status: 'idle' })
+  await clock.settle()
+  // The Running screen stays on the task's new run.
+  expect(await phasesOf(ui)).toBe('✓0 ✓1 ✓2 ✓3 ✓4 ⏸5 ·6')
+  expect(await gatesOf(ui)).toEqual(['STOP-1 passed', 'STOP-2 off', 'STOP-3 waiting for you'])
+  expect(await textOf(ui, /nothing is committed yet/)).toBe('The diff is waiting for your approval: nothing is committed yet.')
+
+  // With --auto, a stop mid-way names no gate.
+  await $.command.run({ command: 'lorvel:task-work', args: 'LO-12 --no-plan --auto', ...TYPED })
+  await $.session.state({ status: 'busy' })
+  await modelCalls($, SERVERS[0], 'get_task', { task_id: 'LO-12' })
+  await modelTool($, { tool: 'Edit', file_path: '/work/project/a.ts', old_string: 'a', new_string: 'b' })
+  await $.session.state({ status: 'idle' })
+  await clock.settle()
+  expect(await phasesOf(ui)).toBe('✓0 ✓1 ✓2 ⏸3 ·4 ·5 ·6')
+  expect(await gatesOf(ui)).toEqual(['STOP-1 passed', 'STOP-2 off', 'STOP-3 off'])
+  expect(await textOf(ui, /^Waiting on you in the chat\.$/)).toBeTruthy()
+  await ui.unmount()
+})
+
+test('a run on a task already in progress starts at the read, not at Implement', async ($, on) => {
+  const { clock } = engine(on, { answers: ['Option A'] })
+  await start($)
+  // An earlier run left LO-695 in progress: every read finds it there.
+  const ui = await onDetail($, 'LO-695', clock)
+
+  await $.command.run({ command: 'lorvel:task-work', args: 'LO-695', ...TYPED })
+  await clock.settle()
+  await ui.press({ key: 'show-run' })
+  await $.session.state({ status: 'busy' })
+  await modelCalls($, SERVERS[0], 'get_task', { task_id: 'LO-695' })
+  await modelTool($, { tool: 'AskUserQuestion', questions: [{ question: 'Which form?', header: 'Form', multiSelect: false, options: [{ label: 'Option A', description: 'a' }, { label: 'Option B', description: 'b' }] }] })
+  await $.session.state({ status: 'idle' })
+  await clock.settle()
+  expect(await phasesOf(ui)).toBe('✓0 ⏸1 ·2 ·3 ·4 ·5 ·6')
+  expect(await gatesOf(ui)).toEqual(['STOP-1 waiting for you', 'STOP-2 off', 'STOP-3 on'])
+
+  // Its first log_progress starts the work; one onto another in-progress def hands it over.
+  await $.session.state({ status: 'busy' })
+  await modelCalls($, SERVERS[0], 'log_progress', { task_id: 'LO-695', note: 'Answers in', status: 'in_progress' })
+  await modelCalls($, SERVERS[0], 'log_progress', { task_id: 'LO-695', note: 'Hand-over', status_slug: 'ready_for_production' })
+  await $.session.state({ status: 'idle' })
+  await clock.settle()
+  expect(await phasesOf(ui)).toBe('✓0 ✓1 ✓2 ✓3 ✓4 ⏸5 ·6')
+  await ui.unmount()
+})
+
+test('the brake holds git push until the person says Push: Hold, and a closed dialog, deny it', async ($, on) => {
+  const { ran, asks, clock } = engine(on, { answers: ['Hold', 'dismiss', 'Push'] })
+  await start($)
+  const ui = await onDetail($, 'LO-12', clock)
+  await runFromSheet(ui, clock, { isAuto: true })
+  const push = 'git -C "/work/my project" push origin main'
+
+  const held = await modelTool($, { tool: 'Bash', command: push })
+  expect(held.deny).toMatch(/^The person held this git push with the Lorvel panel's brake: nothing in this command ran\. /)
+  // A subagent's push is asked about too.
+  const closed = await modelTool($, { tool: 'Bash', command: push, agentId: 'agent-1' })
+  expect(closed.deny).toMatch(/^The person held this git push/)
+  expect(ran).toEqual([])
+
+  const pushed = await modelTool($, { tool: 'Bash', command: push })
+  expect(pushed.deny).toBeUndefined()
+  expect(ran).toEqual([push])
+  expect(asks).toEqual([PUSH_ASK, PUSH_ASK, PUSH_ASK])
+
+  // What is no push goes by unasked.
+  await modelTool($, { tool: 'Bash', command: 'git status' })
+  await modelTool($, { tool: 'Bash', command: 'git commit -m "push the fix later"' })
+  expect(asks).toHaveLength(3)
+
+  // A closed task ends the run, and the brake with it.
+  await modelCalls($, SERVERS[0], 'log_progress', { task_id: 'LO-12', note: 'Live', status: 'completed' })
+  await modelTool($, { tool: 'Bash', command: 'git push' })
+  expect(asks).toHaveLength(3)
+  expect(ran).toEqual([push, 'git status', 'git commit -m "push the fix later"', 'git push'])
+  await ui.unmount()
+})
+
+test('no brake where none was asked for: a typed --auto, the box unticked, a run without --auto', async ($, on) => {
+  const { ran, asks, clock } = engine(on)
+  await start($)
+  const ui = await onDetail($, 'LO-12', clock)
+
+  await $.command.run({ command: 'lorvel:task-work', args: 'LO-12 --auto', ...TYPED })
+  await modelTool($, { tool: 'Bash', command: 'git push' })
+  await runFromSheet(ui, clock, { isAuto: true, isBrakeOff: true })
+  await modelTool($, { tool: 'Bash', command: 'git push' })
+  await runFromSheet(ui, clock)
+  await modelTool($, { tool: 'Bash', command: 'git push' })
+
+  expect(asks).toEqual([])
+  expect(ran).toEqual(['git push', 'git push', 'git push'])
+  await ui.unmount()
+})
+
+test('the brake comes with --auto: on each time the sheet opens, and the command sent never carries it', async ($, on) => {
+  const { sentCommands, clock } = engine(on)
+  await start($)
+  const ui = await onDetail($, 'LO-12', clock)
+  const brakeLabel = async () => (await ui.find({ key: 'brake' }))?.props.label
+
+  await ui.press({ key: 'work-LO-12' })
+  await clock.settle()
+  expect(await brakeLabel()).toBeUndefined()
+  await ui.press({ key: 'auto' })
+  await clock.settle()
+  expect(await brakeLabel()).toBe('[x] Hold before push: ask me before git push runs')
+  await ui.press({ key: 'brake' })
+  await clock.settle()
+  expect(await brakeLabel()).toBe('[ ] Hold before push: ask me before git push runs')
+  expect(await textOf(ui, /^\/lorvel:task-work /)).toBe('/lorvel:task-work LO-12 --auto')
+
+  await ui.press({ key: 'cancel' })
+  await clock.settle()
+  await ui.press({ key: 'work-LO-12' })
+  await ui.press({ key: 'auto' })
+  await clock.settle()
+  expect(await brakeLabel()).toBe('[x] Hold before push: ask me before git push runs')
+  await ui.press({ key: 'run' })
+  await clock.settle()
+  expect(sentCommands).toEqual(['lorvel:task-work LO-12 --auto'])
+  await ui.unmount()
+})
+
+test("while the brake asks, the run and the band say so; a reload arms it again", async ($, on) => {
+  let letAnswer = () => {}
+  const askGate = new Promise<void>(resolve => {
+    letAnswer = resolve
+  })
+  const { ran, clock } = engine(on, { askGate, answers: ['Push'] })
+  await start($)
+  const ui = await onDetail($, 'LO-12', clock)
+  await runFromSheet(ui, clock, { isAuto: true })
+  await ui.press({ key: 'show-run' })
+  await clock.settle()
+
+  const pushing = modelTool($, { tool: 'Bash', command: 'git push' })
+  await clock.settle()
+  expect(await textOf(ui, /^The brake is holding git push until you answer\.$/)).toBeTruthy()
+  expect(await textOf(ui, /^Brake · /)).toBe('Brake · git push is waiting for your answer')
+  expect(await bandOn($, 'desktop')).toMatch(/LO-12 · ⏸ 0 Locate · brake/)
+
+  letAnswer()
+  await pushing
+  await clock.settle()
+  expect(ran).toEqual(['git push'])
+  expect(await textOf(ui, /^Brake · /)).toBe('Brake · armed: asks you before git push runs')
+  await ui.unmount()
+})
+
+test('a push that comes while the brake asks about another is asked about too', async ($, on) => {
+  let letAnswer = () => {}
+  const askGate = new Promise<void>(resolve => {
+    letAnswer = resolve
+  })
+  const { ran, asks, clock } = engine(on, { askGate, answers: ['Hold', 'Hold'] })
+  await start($)
+  const ui = await onDetail($, 'LO-12', clock)
+  await runFromSheet(ui, clock, { isAuto: true })
+
+  const first = modelTool($, { tool: 'Bash', command: 'git push' })
+  await clock.settle()
+  const second = modelTool($, { tool: 'Bash', command: 'git push origin main', agentId: 'agent-1' })
+  await clock.settle()
+  expect(asks).toEqual([PUSH_ASK, PUSH_ASK])
+
+  letAnswer()
+  const held = [await first, await second]
+  expect(held.map(one => one.deny?.startsWith('The person held this git push'))).toEqual([true, true])
+  expect(ran).toEqual([])
+  await ui.unmount()
+})
+
+test('a reload while the brake asks leaves it armed, not stuck asking', async ($, on) => {
+  // The person never answers: a reload drops the question that waited.
+  const { clock } = engine(on, { askGate: new Promise<void>(() => {}) })
+  await start($)
+  const ui = await onDetail($, 'LO-12', clock)
+  await runFromSheet(ui, clock, { isAuto: true })
+  await ui.press({ key: 'show-run' })
+  void modelTool($, { tool: 'Bash', command: 'git push' })
+  await clock.settle()
+  expect(await textOf(ui, /^Brake · /)).toBe('Brake · git push is waiting for your answer')
+
+  await start($)
+  await clock.settle()
+  expect(await textOf(ui, /^Brake · /)).toBe('Brake · armed: asks you before git push runs')
+  expect(await textOf(ui, /holding git push/)).toBeUndefined()
+  await ui.unmount()
+})
+
+test("a subtask's run shows on its parent, the band opens it, and a refused Run leaves none", async ($, on) => {
+  const { clock } = engine(on)
+  await start($)
+  const ui = await onDetail($, 'LO-693', clock)
+  await ui.press({ key: 'work-LO-695' })
+  await clock.settle()
+  await ui.press({ key: 'run' })
+  await clock.settle()
+  expect(await textOf(ui, /^Run on LO-695 · /)).toBe('Run on LO-695 · ▶ 0 Locate')
+
+  // The band follows the subtask's run, and its Open shows that run.
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await band.press({ key: 'band-open' })
+  await band.unmount()
+  await clock.settle()
+  expect(await textOf(ui, /^RUN · LO-695$/)).toBeTruthy()
+  await ui.unmount()
+})
+
+test('a Run the session refuses leaves no run behind', async ($, on) => {
+  const { clock } = engine(on, { isRefusing: true })
+  await start($)
+  const ui = await onDetail($, 'LO-12', clock)
+  await runFromSheet(ui, clock, { isAuto: true })
+  expect(await textOf(ui, /^Could not send \/lorvel:task-work LO-12 --auto: ./)).toBeTruthy()
+  expect(await textOf(ui, /^Run · /)).toBeUndefined()
+  expect(await ui.find({ key: 'show-run' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('which command lines push, and which commit', () => {
+  const pushes = [
+    'git push',
+    'git push origin main',
+    'git -C "/path with space" push',
+    'cd /x && git push -u origin lo-1',
+    'git add . ; git commit -m "x" && git push',
+    '/usr/bin/git push',
+    'git -c user.name=x push',
+    'git --git-dir=/x/.git push',
+    '(cd x; git push)',
+    "git commit -m 'one' && git push --force-with-lease",
+    "bash -c 'cd x && git push origin main'",
+    '/bin/zsh -lc "git push"',
+    'echo `git push`',
+    'git \\\n  push',
+    'eval "git push"',
+  ]
+  const others = [
+    'git status',
+    'git commit -m "push the fix later"',
+    'echo "git push"',
+    'git log --grep push',
+    'git stash push',
+    'gitpush',
+    `bash -c 'echo "git push"'`,
+    'bash deploy.sh push',
+  ]
+  expect(pushes.filter(line => !isGitPush(line))).toEqual([])
+  expect(others.filter(line => isGitPush(line))).toEqual([])
+  expect(['git commit -m x', 'git -C x commit --amend', 'git add -A && git commit -m "a; b"'].every(isGitCommit)).toBe(true)
+  expect(isGitCommit('git push')).toBe(false)
 })

@@ -6,10 +6,14 @@
 //
 // It never looks for the server: the model's own Lorvel calls name it, and
 // their answers are the panel's first data.
+//
+// It follows a run of /lorvel:task-work from what reaches its hooks, and for a
+// run it sent with `--auto` it can hold `git push` until the person says so: the
+// one place it stands in the way of a tool call, and only when asked to.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, ToolCallResult } from 'claude-code'
 
-import type { LaunchChoice, RepoDefault, Sending, SessionStatus } from '../../types'
+import type { LaunchChoice, RepoDefault, Run, Sending, SessionStatus } from '../../types'
 import type { Current, Fetch, KnownTask, PanelView, TaskDetail, TaskList } from './data'
 import {
   LORVEL_CALL,
@@ -26,8 +30,25 @@ import {
   storeKey,
 } from './data'
 import type { Command } from './run'
-import { freshChoice, isStop2, lineOf, planCommand, repoDefaultOf, splitCommand, workCommand } from './run'
-import { LIST_FETCH, bandView, paneView } from './ui'
+import {
+  freshChoice,
+  isGitCommit,
+  isGitPush,
+  isStop2,
+  lineOf,
+  planCommand,
+  repoDefaultOf,
+  runView,
+  seeAnswer,
+  seeBusy,
+  seeShipped,
+  seeTool,
+  splitCommand,
+  startRun,
+  taken,
+  workCommand,
+} from './run'
+import { LIST_FETCH, bandView, paneView, runLine } from './ui'
 import type { PanelActions, PanelModel } from './ui'
 
 const PANE = 'lorvel-task-panel'
@@ -39,6 +60,15 @@ const READING: RepoDefault = { kind: 'reading' }
 const UNKNOWN: RepoDefault = { kind: 'unknown' }
 /** The loader, under the plugin's root: the one reader of `.lorvel/` (KU-365). */
 const LOADER = 'scripts/lorvel-load'
+/** The model's tools whose calls say where a run is: edits, a review skill, a question. */
+const RUN_TOOLS = /^(Edit|MultiEdit|Write|NotebookEdit|Skill|AskUserQuestion)$/
+/** What the model reads when the person holds a push. */
+const HELD =
+  "The person held this git push with the Lorvel panel's brake: nothing in this command ran. Do not push another way or retry on your own. Stop, tell them what is committed and what is not, and wait for their go-ahead."
+/** The brake's own hook failed while armed: it holds rather than let the push through unasked. */
+const BRAKE_FAILED =
+  "The Lorvel panel's brake could not ask the person before this git push, so nothing was pushed. Stop, and ask them in the chat whether to push."
+const PUSH = 'Push'
 
 // The scan that checks $.state reads an atom only from a const of the file that
 // reads it, so every read and write of these stays in this file.
@@ -52,6 +82,7 @@ const launch = atom({ plugin: 'lorvel', key: 'launch' } as const, freshChoice() 
 const repo = atom({ plugin: 'lorvel', key: 'repo' } as const, UNKNOWN)
 const sending = atom({ plugin: 'lorvel', key: 'sending' } as const, null as Sending)
 const session = atom({ plugin: 'lorvel', key: 'session' } as const, 'idle' as SessionStatus)
+const run = atom({ plugin: 'lorvel', key: 'run' } as const, null as Run | null)
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -185,16 +216,37 @@ async function pin($: EngineInterface, ref: string) {
  * then the pane says it is queued, and offers no button that would send a
  * second. Called without `await` from a press: a press hook has ten seconds.
  */
-async function send($: EngineInterface, command: Command) {
+async function send($: EngineInterface, command: Command): Promise<boolean> {
   const line = lineOf(command)
   await update($, sending, (): Sending => ({ line, state: 'queued' }))
   try {
     await $.command.run({ command: command.command, args: command.args })
     await update($, sending, now => (now?.line === line ? null : now))
+
+    return true
   } catch (error) {
     const message = messageOf(error)
     await update($, sending, (now): Sending => (now?.line === line ? { line, state: 'failed', message } : now))
+
+    return false
   }
+}
+
+/**
+ * Sends Run's command: once the session takes it, the run's turn is under way;
+ * a command it refused leaves no run behind. `$.state` hands back a copy, so the
+ * run is the same one by what it holds, not by reference.
+ */
+async function sendRun($: EngineInterface, command: Command, started: Run) {
+  const isTaken = await send($, command)
+  await update($, run, now => {
+    const isSame = now !== null && now.source === 'panel' && !now.isTaken && now.ref === started.ref && now.line === started.line
+    if (!isSame) {
+      return now
+    }
+
+    return isTaken ? taken(now) : null
+  })
 }
 
 /**
@@ -274,17 +326,95 @@ async function toggleAuto($: EngineInterface) {
   await update($, launch, now => ({ ...now, isAuto: !now.isAuto }))
 }
 
+async function toggleBrake($: EngineInterface) {
+  await update($, launch, now => ({ ...now, isBrakeOn: !now.isBrakeOn }))
+}
+
 /**
  * Run: the command task-work would get typed, with the sheet's flags. The
  * plugin's own `command.run` hook never hears a command the plugin sends, so the
- * band is pinned here. The sheet closes, and its `--auto` goes with it.
+ * band is pinned and the run started here, its brake armed as the sheet says.
+ * The sheet closes, and its `--auto` goes with it.
  */
 async function runTask($: EngineInterface, ref: string) {
   const choice = await read($, launch)
   const command = workCommand(ref, choice)
+  const started = startRun(ref, lineOf(command), command.args, 'panel', choice.isBrakeOn)
   await pin($, ref)
-  void send($, command)
+  await update($, run, () => started)
+  void sendRun($, command, started)
   await closeLaunch($)
+}
+
+/**
+ * A /lorvel:task-work the person typed, or the model ran through the Skill tool:
+ * the band holds its task, and the panel follows the run, with no brake (the
+ * owner's call, LO-697). Its STOP-2 may be the repository's: read it as the
+ * sheet does.
+ */
+async function startTyped($: EngineInterface, ref: string, args: string) {
+  const started = startRun(ref, `/lorvel:task-work ${args.trim()}`, args, 'typed', false)
+  await pin($, ref)
+  await update($, run, () => started)
+  if (started.stop2 === 'repo') {
+    void loadRepoDefault($)
+  }
+}
+
+async function showRun($: EngineInterface, ref: string) {
+  await update($, view, (): PanelView => ({ screen: 'running', ref }))
+}
+
+/** A tool call of the model's main loop that says where the run is. */
+async function noticeTool($: EngineInterface, tool: string, skill: string | undefined) {
+  await update($, run, now => (now === null ? now : seeTool(now, tool, skill)))
+}
+
+/**
+ * The run whose brake holds this Bash command for the person: a push, in a run
+ * still open whose brake is on. A push that comes while the brake already asks
+ * about another (two at once, or a subagent's) is asked about on its own.
+ */
+async function brakedRun($: EngineInterface, command: string): Promise<Run | null> {
+  if (!isGitPush(command)) {
+    return null
+  }
+  const now = await read($, run)
+
+  return now !== null && now.end === null && now.brake !== 'off' ? now : null
+}
+
+/**
+ * The brake: asks the person before a push of an armed run goes on. Anything
+ * but Push, a closed dialog too, holds it. A `tool.call` hook's clock stops while
+ * `$.ui.ask` waits (measured on the Desktop app, LO-697: 517 s and 204 s).
+ */
+async function askBeforePush($: EngineInterface, ref: string): Promise<boolean> {
+  await update($, run, (now): Run | null => (now?.brake === 'armed' ? { ...now, brake: 'asking' } : now))
+  try {
+    const answer = await $.ui.ask(`git push is about to run for ${ref}. Let it push?`, ['Hold', PUSH])
+
+    return answer === PUSH
+  } catch {
+    return false
+  } finally {
+    await update($, run, (now): Run | null => (now?.brake === 'asking' ? { ...now, brake: 'armed' } : now))
+  }
+}
+
+/** A commit or a push went through: the run is shipping. */
+async function noticeShipped($: EngineInterface) {
+  await update($, run, now => (now === null ? now : seeShipped(now)))
+}
+
+/** The session went busy: a run whose command it took has begun its turn. */
+async function noticeBusy($: EngineInterface) {
+  await update($, run, now => (now === null ? now : seeBusy(now)))
+}
+
+/** A reload drops the ask that was waiting: the brake is armed again for the next push. */
+async function forgetAsking($: EngineInterface) {
+  await update($, run, (now): Run | null => (now?.brake === 'asking' ? { ...now, brake: 'armed' } : now))
 }
 
 /**
@@ -312,6 +442,7 @@ async function noticeCall($: EngineInterface, tool: string, agentId: string | un
   await update($, tasks, all => ({ ...all, [ref]: merge(all[ref], answer) }))
   if (agentId === undefined) {
     await update($, current, now => byCall(now, ref))
+    await update($, run, now => (now === null ? now : seeAnswer(now, call.tool, answer.task)))
   }
   if (known !== call.server) {
     await keepServer($, call.server)
@@ -359,6 +490,7 @@ async function model($: EngineInterface, columns: number): Promise<PanelModel> {
     repo: await read($, repo),
     sending: await read($, sending),
     session: await read($, session),
+    run: await read($, run),
   }
 }
 
@@ -370,18 +502,23 @@ function actionsFor($: EngineInterface): PanelActions {
     openPanel: async () => {
       void openPane($)
       const now = await read($, current)
-      if (now !== null) {
+      const following = await read($, run)
+      if (now !== null && following?.ref === now.ref) {
+        await showRun($, now.ref)
+      } else if (now !== null) {
         await showTask($, now.ref)
       }
     },
     work: ref => openLaunch($, ref),
     setStop2: value => setStop2($, value),
     toggleAuto: () => toggleAuto($),
+    toggleBrake: () => toggleBrake($),
     run: ref => runTask($, ref),
     cancel: () => closeLaunch($),
     plan: async ref => void send($, planCommand(ref)),
     split: async ref => void send($, splitCommand(ref)),
     dismiss: () => dismiss($),
+    showRun: ref => showRun($, ref),
   }
 }
 
@@ -394,6 +531,7 @@ export const register: Register = on => {
     })
     await restoreServer($)
     await forgetQueued($)
+    await forgetAsking($)
 
     return next(e)
   })
@@ -414,24 +552,65 @@ export const register: Register = on => {
   // What the session is doing: the pane says when a press would wait.
   on('session.state', async ($, e, next) => {
     await update($, session, () => e.status).catch(() => undefined)
+    if (e.status === 'busy') {
+      await noticeBusy($).catch(() => undefined)
+    }
 
     return next(e)
   }).catch(($, e, next) => next(e))
+
+  // The model's edits, review skill and questions say where a run is.
+  on('tool.call', { tool: RUN_TOOLS }, async ($, e, next) => {
+    if (next.origin.plugin === 'engine' && e.agentId === undefined) {
+      const skill = e.tool === 'Skill' ? e.skill : undefined
+      await noticeTool($, e.tool, skill).catch(() => undefined)
+    }
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // The brake before push, for every loop (a subagent's push too), and the
+  // commits and pushes that move a run to shipping. Should it fail on a push it
+  // would hold, the push is held rather than let through unasked.
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    const isPush = isGitPush(e.command)
+    if (!isPush && !isGitCommit(e.command)) {
+      return next(e)
+    }
+    const braked = await brakedRun($, e.command)
+    if (braked !== null) {
+      const isLetThrough = await askBeforePush($, braked.ref)
+      if (!isLetThrough) {
+        return { deny: HELD }
+      }
+    }
+    const result = await next(e)
+    if (result.deny === undefined && !result.isError) {
+      await noticeShipped($).catch(() => undefined)
+    }
+
+    return result
+  }).catch(async ($, e, next) => {
+    const braked = await brakedRun($, e.command).catch(() => 'unread' as const)
+
+    return braked !== null ? { deny: BRAKE_FAILED } : next(e)
+  })
 
   // `/lorvel:task-work <ref>` typed, or run by the model through the Skill tool.
   on('command.run', { command: TASK_WORK }, async ($, e, next) => {
     const ref = refIn(e.args)
     if (ref !== null) {
-      await pin($, ref).catch(() => undefined)
+      await startTyped($, ref, e.args).catch(() => undefined)
     }
 
     return next(e)
   }).catch(($, e, next) => next(e))
 
   on('tool.call', { tool: 'Skill', skill: TASK_WORK }, async ($, e, next) => {
-    const ref = refIn(e.args ?? '')
+    const args = e.args ?? ''
+    const ref = refIn(args)
     if (next.origin.plugin === 'engine' && e.agentId === undefined && ref !== null) {
-      await pin($, ref).catch(() => undefined)
+      await startTyped($, ref, args).catch(() => undefined)
     }
 
     return next(e)
@@ -470,7 +649,11 @@ export const register: Register = on => {
       return next(e)
     }
     const known = await read($, tasks)
+    const following = await read($, run)
+    const repoDefault = await read($, repo)
+    const status = await read($, session)
+    const phase = following?.ref === now.ref ? runLine(runView(following, repoDefault, status)) : null
 
-    return bandView($.ui.resolve(e), actionsFor($), now, known[now.ref])
+    return bandView($.ui.resolve(e), actionsFor($), now, known[now.ref], phase)
   })
 }

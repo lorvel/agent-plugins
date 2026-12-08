@@ -3,7 +3,7 @@
 // pure: they read the model and call actions, and never touch $.
 import type { Elements } from 'claude-code'
 
-import type { LaunchChoice, RepoDefault, Sending, SessionStatus } from '../../../types'
+import type { LaunchChoice, RepoDefault, Run, Sending, SessionStatus } from '../../../types'
 import type { Current, Fetch, KnownTask, PanelView, TaskList } from '../data'
 
 /** The elements every surface carries that the panel draws with. */
@@ -29,6 +29,8 @@ export type PanelModel = {
   /** The command a button sent and the session has not taken yet, or that was refused. */
   sending: Sending
   session: SessionStatus
+  /** The run of /lorvel:task-work the panel follows, the last one it saw start. */
+  run: Run | null
 }
 
 export type PanelActions = {
@@ -41,6 +43,8 @@ export type PanelActions = {
   work: (ref: string) => Promise<void>
   setStop2: (value: string) => Promise<void>
   toggleAuto: () => Promise<void>
+  /** The brake before push, for a run with `--auto`. */
+  toggleBrake: () => Promise<void>
   /** Sends `/lorvel:task-work` with the sheet's flags, and pins the band to the task. */
   run: (ref: string) => Promise<void>
   /** Leaves the launch sheet for the screen that opened it. */
@@ -49,6 +53,8 @@ export type PanelActions = {
   split: (ref: string) => Promise<void>
   /** Clears what a refused command left on screen. */
   dismiss: () => Promise<void>
+  /** Shows the run of /lorvel:task-work on this task. */
+  showRun: (ref: string) => Promise<void>
 }
 
 /** What `Fetch.what` holds while the list is read; a task's read holds its ref. */

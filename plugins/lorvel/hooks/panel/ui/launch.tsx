@@ -1,7 +1,8 @@
 // Work's launch sheet: pressing Work opens it, and nothing runs until Run.
 // STOP-1 is fixed; STOP-2 has three settings; `--auto` is the person's say-so
-// for this one run, off each time the sheet opens. What the sheet previews is
-// the very command Run sends. The brake before push comes with LO-697.
+// for this one run, off each time the sheet opens, and with it comes the brake
+// before push, on each time. What the sheet previews is the very command Run
+// sends: the brake is the panel's own, and no flag.
 import type { RepoDefault } from '../../../types'
 import { STOP2_OPTIONS, lineOf, workCommand } from '../run'
 import type { El, PanelActions, PanelModel } from './model'
@@ -66,6 +67,11 @@ export function launchView(el: El, model: PanelModel, actions: PanelActions, ref
             <Text color="warning">--auto skips only your diff approval, for this run.</Text>
             <Text color="warning">A red gate or a review not run still stops it.</Text>
             <Text color="warning">A migration, a deploy pin or production data still waits for you.</Text>
+            <Button
+              key="brake"
+              label={`${choice.isBrakeOn ? '[x]' : '[ ]'} Hold before push: ask me before git push runs`}
+              onPress={() => actions.toggleBrake()}
+            />
           </Box>
         ) : (
           <Text size="footnote" dimColor>

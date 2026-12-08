@@ -18,13 +18,24 @@ export const STOP2_OPTIONS: readonly Stop2Option[] = [
   { value: 'no-plan', label: 'Skip plan approval this run (--no-plan)', flag: '--no-plan' },
 ]
 
-/** The sheet as it opens: the repository's STOP-2, and `--auto` off, every time. */
+/** The sheet as it opens: the repository's STOP-2, `--auto` off and the brake on, every time. */
 export function freshChoice(): LaunchChoice {
-  return { stop2: 'repo', isAuto: false }
+  return { stop2: 'repo', isAuto: false, isBrakeOn: true }
 }
 
 export function isStop2(value: string): value is Stop2 {
   return STOP2_OPTIONS.some(one => one.value === value)
+}
+
+/**
+ * The flags of a /lorvel:task-work typed or sent: `--plan` wins over `--no-plan`
+ * typed with it, as task-work reads them.
+ */
+export function flagsOf(args: string): { stop2: Stop2; isAuto: boolean } {
+  const words = args.trim().split(/\s+/)
+  const stop2: Stop2 = words.includes('--plan') ? 'plan' : words.includes('--no-plan') ? 'no-plan' : 'repo'
+
+  return { stop2, isAuto: words.includes('--auto') }
 }
 
 /** `/lorvel:task-work <ref>`, with only the flags the person picked on the sheet. */

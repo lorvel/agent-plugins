@@ -1,3 +1,6 @@
 export type { Command, Stop2Option } from './flags'
-export { STOP2_OPTIONS, TASK_PLAN, TASK_SPLIT, freshChoice, isStop2, lineOf, planCommand, splitCommand, workCommand } from './flags'
+export { STOP2_OPTIONS, TASK_PLAN, TASK_SPLIT, flagsOf, freshChoice, isStop2, lineOf, planCommand, splitCommand, workCommand } from './flags'
 export { LOADER_HEADER, LOADER_NONE, LOADER_STOP2, LOADER_STOP2_END, repoDefaultOf } from './repo'
+export { commandsIn, gitSubcommands, isGitCommit, isGitPush } from './git'
+export type { Gate, GateState, Phase, PhaseState, RunView, Wait } from './track'
+export { PHASES, phaseAt, runView, seeAnswer, seeBusy, seeShipped, seeTool, startRun, taken, waitOf } from './track'

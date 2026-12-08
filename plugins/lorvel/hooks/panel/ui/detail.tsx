@@ -2,12 +2,14 @@
 // are worked, its newest log entry, and its link; and the buttons that run the
 // lorvel commands on it. A task already split is worked one subtask at a time:
 // it keeps Plan, and Work moves to each open subtask's row. A subtask cannot be
-// split, and a closed task runs nothing.
+// split, and a closed task runs nothing. The run of /lorvel:task-work on the
+// task, or on one of its subtasks, shows in one line that opens it.
 import { isDetail } from '../data'
 import type { KnownTask, SubtaskRow, TaskDetail } from '../data'
 import type { El, PanelActions, PanelModel } from './model'
 import { canSend, isFetching } from './model'
 import { STATUS_MARK, STATUS_TONE, ago, gist, ownStatus } from './parts'
+import { runLine, viewOf } from './running'
 import { sendingView } from './sending'
 
 function isClosed(task: { status: string }): boolean {
@@ -73,6 +75,25 @@ function taskButtons(el: El, model: PanelModel, actions: PanelActions, task: Tas
   )
 }
 
+/** The run on this task or on one of its subtasks, in one line, with the button that shows it. */
+function runRow(el: El, model: PanelModel, actions: PanelActions, task: TaskDetail) {
+  const { Box, Button, Text } = el
+  const run = model.run
+  if (run === null || (run.ref !== task.ref && !task.subtasks.some(one => one.ref === run.ref))) {
+    return null
+  }
+  const own = run.ref === task.ref ? 'Run' : `Run on ${run.ref}`
+
+  return (
+    <Box columnGap={1} alignItems="flex-start">
+      <Box flexGrow={1} flexShrink={1}>
+        <Text>{`${own} · ${runLine(viewOf(model, run))}`}</Text>
+      </Box>
+      <Button key="show-run" label="Show run" onPress={() => actions.showRun(run.ref)} />
+    </Box>
+  )
+}
+
 export function detailView(el: El, model: PanelModel, actions: PanelActions, task: TaskDetail, problem: string | null) {
   const { Box, Button, Link, Progress, Text } = el
   const latest = task.progress_log[task.progress_log.length - 1]
@@ -117,6 +138,7 @@ export function detailView(el: El, model: PanelModel, actions: PanelActions, tas
         </Box>
       </Box>
       {taskButtons(el, model, actions, task)}
+      {runRow(el, model, actions, task)}
       {task.rollup && (
         <Box flexDirection="column" rowGap="sm">
           <Progress

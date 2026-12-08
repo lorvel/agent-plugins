@@ -102,6 +102,73 @@ field rules, its status vocabulary, its conventions — is read at runtime from
 over anything written into these files. That split is deliberate: a procedure that
 hardcodes a project's facts drifts away from them the moment they change.
 
+## Task panel
+
+The plugin also adds a panel to Claude Code: a pane that shows your Lorvel tasks and
+starts the commands for you, and a row above the prompt naming the task the session is
+working on. It is a hooks module, `plugins/lorvel/hooks/panel/`, listed under `modules` in
+`hooks/hooks.json`, so it comes with the plugin: updating `lorvel@lorvel-plugins` brings
+it, with nothing else to install or set.
+
+It needs Claude Code 2.1.287 or later in a terminal, or 2.1.286 or later in the Desktop
+app's Code tab. An older version may not load it — below 2.1.287 the engine that runs a
+hooks module sat behind a rollout flag — and the commands work the same either way.
+
+**Opening it.** `/lorvel-panel LO-12` opens the pane on that task. `/lorvel-panel` alone
+opens it on the task the row above the prompt names, or on your list of open tasks when the
+row names none. The row's **Open** button opens that task too — or its Running screen,
+while a run of it is being followed. The panel never opens on its own. In a terminal it sits beside
+the chat, and below it once the window is narrow.
+
+**What it reads.** The panel reads Lorvel through the server Claude uses in the session,
+with its read tools only — `list_tasks` and `get_task` — and writes nothing. That
+server's name differs from one machine to the next, so the panel learns it from Claude's
+first `get_task`, `update_task` or `log_progress` call in a session, and remembers it for
+the next session in the same folder. Until it has seen one, the pane says so: ask Claude
+about a task, or run `/lorvel:task-work <ref>`. After that it reads again when you press
+**Refresh**, and whenever Claude makes one of those three calls, since their answers pass
+through the panel on their way to Claude.
+
+**Which task the row shows.** The task named by the last `/lorvel:task-work <ref>` —
+typed or sent from the panel — or `/lorvel-panel <ref>`; with neither, the last task
+Claude read or wrote in the main conversation, since a subagent's calls do not move it.
+Once one of those commands has named a task, Claude reading another one does not move the
+row.
+
+**Buttons.** A task's screen has **Work**, **Plan** — **Edit plan** once the task has
+one — and **Split**; a subtask's has no Split, since a subtask cannot be split. A task
+that already has subtasks has only Plan, and each subtask's row has its own **Work**. A
+closed task has none. Plan and Split send `/lorvel:task-plan <ref>` and
+`/lorvel:task-split <ref>` exactly as if you had typed them, and wait while Claude is
+busy. Work opens a launch sheet instead of starting: STOP-2 as **Repository default** —
+what this repository's `.lorvel/` sets, read through the loader — **Approve the plan
+first** (`--plan`) or **Skip plan approval this run** (`--no-plan`); a `--auto` box that
+is off each time the sheet opens, never remembered; and the line it will send. Claude
+cannot tell a command the panel sent from one you typed, so the flags on that line count
+as yours: you chose them on the sheet.
+
+**Following a run.** While `/lorvel:task-work` runs on a task — sent from the panel or
+typed — **Show run** on the task's screen opens a Running screen: phases 0 to 6, the three
+stop gates, and where the run waits once it stops — at a gate, on the brake, or in the
+chat. The row above the prompt shows the phase. The panel sees a run only through what
+reaches its hooks: the command, Claude's Lorvel calls on the task, edits, a review skill,
+a commit or a push that went through. So phases 1, 3 and 4 are estimates, and marked as
+such.
+
+**The brake.** With `--auto` ticked, the sheet shows a second box, **Hold before push**,
+ticked each time it opens. A run sent with it on asks you **Hold** or **Push** before any
+`git push` it makes, Claude's own or a subagent's. Anything but Push stops the whole
+command line — a `git commit` chained in front of the push included — and Claude is told
+you held it and to wait for you; if the panel cannot ask, it holds. A run you type
+yourself is followed, never braked.
+
+**When the panel is not there.** Nothing else in the plugin depends on it. Where it does
+not load — managed settings that allow only managed mods (`allowManagedModsOnly`), a
+Desktop session running over WSL or SSH, a Claude Code too old, or the module failing as
+it loads — you lose the panel and keep the rest: the commands, and the two hooks beside it
+in `hooks/hooks.json`. On Team and Enterprise plans Claude Code skips some hook events for
+mods a person installed themselves; the panel listens to none of them.
+
 ## Customising the commands
 
 A repository can change parts of `/lorvel:task-work`, `/lorvel:task-create` and
@@ -338,14 +405,20 @@ answer is not "convenience". Auto-update means Claude Code pulls whatever
 `main` happens to say when that check runs and loads it with your
 permissions — plugins are trusted code, closer to something you install than
 something you read. What is in this repo today is mostly Markdown that instructs
-Claude, plus a small loader and writer — three shell scripts and seven awk programs — that runs
-on your machine to read a project's `.lorvel/` files. When you run `/lorvel:task-customize`, it
-also writes them, runs git, and — once you say yes — adds a line to `.gitignore` in the session
-folder and to `.worktreeinclude` at the root of the repository. `/lorvel:task-work`,
-`/lorvel:task-create` and `/lorvel:task-split` run the loader through Bash under your own
-permission rules, and only when the repository has one of their files;
-`/lorvel:task-customize` runs its script without asking in the turn you start it. That is a fact about
-the current contents, not a promise about every future commit.
+Claude, plus code that runs on your machine. A small loader and writer — shell scripts and
+awk programs in `plugins/lorvel/scripts/` — reads a project's `.lorvel/` files. When you run
+`/lorvel:task-customize`, it also writes them, runs git, and — once you say yes — adds a line
+to `.gitignore` in the session folder and to `.worktreeinclude` at the root of the
+repository. `/lorvel:task-work`, `/lorvel:task-create` and `/lorvel:task-split` run the
+loader through Bash under your own permission rules, and only when the repository has one of
+their files; `/lorvel:task-customize` runs its script without asking in the turn you start
+it. Two command hooks, shell scripts too, run on Claude's tool calls: one shows you what the
+loader printed, the other refuses a subagent's look into `.lorvel/`. And the
+[task panel](#task-panel) is TypeScript that runs inside Claude Code itself, with your
+permissions and no prompt of its own: it calls the Lorvel server's read tools, runs the
+loader to show a repository's STOP-2 default, sends the commands you press, and stops a
+`git push` you hold. That is a fact about the current contents, not a promise about every
+future commit.
 
 So: turning it on is a reasonable choice for a team that already trusts this
 repo the way it trusts its own, and an unreasonable one as a default for
@@ -471,6 +544,7 @@ Validate the manifests and run the tests before pushing:
 
 ```bash
 claude plugin validate .
+claude plugin test plugins/lorvel
 sh tests/loader.test.sh
 sh tests/customize.test.sh
 sh tests/show.test.sh
@@ -478,4 +552,6 @@ sh tests/fence.test.sh
 ruby tests/ids.test.rb
 ```
 
-`tests/` sits outside the plugin directory, so it is not part of what gets installed.
+`claude plugin test` runs the task panel's tests, `hooks/panel/panel.test.tsx`, with no
+session and no network. `tests/` sits outside the plugin directory, so it is not part of
+what gets installed; the panel's test file is inside it, and is.

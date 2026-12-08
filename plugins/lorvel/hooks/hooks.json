@@ -48,6 +48,5 @@
         ]
       }
     ]
-  },
-  "modules": ["./panel/register.tsx"]
+  }
 }

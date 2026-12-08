@@ -746,17 +746,6 @@ if [ "$rc" = 0 ] && [ "$applied" = yes ] && [ "$size" -le 7000 ] && [ "$(printf 
 else
   fail=$((fail + 1)); echo "FAIL largest block: exit $rc, $size bytes, sections applied: $applied"
 fi
-# The task panel's launch sheet runs the loader too, and believes only its fixed lines, word for
-# word (hooks/panel/run/repo.ts): it must hold them exactly as the cases above see the loader print.
-R=$root/plugins/lorvel/hooks/panel/run/repo.ts
-for want in "export const LOADER_HEADER = '$H'" "export const LOADER_NONE = '$N'" \
-  "export const LOADER_STOP2 = '$S2 '" "export const LOADER_STOP2_END = '$S2END'"; do
-  if grep -qxF -- "$want" "$R"; then
-    pass=$((pass + 1))
-  else
-    fail=$((fail + 1)); echo "FAIL panel drift: $R lacks: $want"
-  fi
-done
 # The rendered text of task-work, which holds no loader output any more, must stay under the
 # ~20,000 characters Claude Code attaches again after compaction. Counted in bytes, which is more;
 # 200 more for the lines Claude Code adds.

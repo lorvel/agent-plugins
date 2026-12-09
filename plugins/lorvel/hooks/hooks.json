@@ -58,5 +58,6 @@
         ]
       }
     ]
-  }
+  },
+  "modules": ["./band/register.tsx"]
 }

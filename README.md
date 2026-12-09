@@ -107,6 +107,51 @@ field rules, its status vocabulary, its conventions — is read at runtime from
 over anything written into these files. That split is deliberate: a procedure that
 hardcodes a project's facts drifts away from them the moment they change.
 
+## The band above the prompt
+
+Once `/lorvel:task-work`, `/lorvel:task-plan` or `/lorvel:task-split` has named a task, a
+band above the prompt shows that task for the rest of the session — always the top-level
+one: name a subtask and the band shows its parent.
+
+```text
+◐ LA-12 Rework the sign-in flow                          In Progress 2/4
+  ◐ LA-15 Move the session cookie                        In Progress +1 more
+```
+
+- **The first line** is the task: its status mark, its ref as a link to the task in Lorvel,
+  its title cut to fit, its status, and how many of its subtasks are done out of those that
+  count. A dropped subtask counts on neither side; with none that counts, there is no count.
+- **The second line** is the first of its subtasks in progress, in the order the subtasks
+  are worked in, with `+N more` when others are in progress too. None in progress, no
+  second line.
+
+**What moves it.** Only those three commands put a task on the band: typed by you, or run
+by Claude through the Skill tool in the main conversation — a subagent running one does
+not. The task is the first word after the command that is not a flag; a word further along
+that only looks like a ref, such as `ISO-8601`, counts only for a project the band has
+already read from. A command with no ref leaves the band as it is, and Claude's other Lorvel calls never
+change which task it shows. A write — `update_task`, `log_progress`, `create_task`,
+`reorder_subtasks` — on the task on the band or on one of its subtasks has it read again,
+whoever made the call; so does the end of each turn of the main conversation, which is how
+a change made in the webapp reaches it.
+
+**How it reads.** With `get_task`, through the session's own connection to your Lorvel
+server: the first read of a subtask takes two calls, one for it and one for its parent, and
+every read after that one call, for the top-level task. It
+does not know that server's name in advance, since the name is whatever your setup gave it:
+a project `.mcp.json` entry, or an app connector with a generated id. It learns it from
+Claude's first Lorvel call that answers with a task of the same project, and keeps it, for
+that project key (`LA` of `LA-12`), across sessions on this machine. Until then the band
+says `Waiting for Claude’s first Lorvel call`. A read that fails before one has succeeded
+shows `Couldn’t read the task ·` and the first line of the error; one that fails later
+leaves the band as it was.
+
+It writes nothing to Lorvel. It is drawn by a hooks module, `plugins/lorvel/hooks/band/`,
+that Claude Code runs itself, and was built and checked on Claude Code 2.1.337, in the
+terminal and in the desktop app. Should the module fail to load, the commands and the
+plugin's other hooks work as before, and Claude Code logs one line saying so. There is no
+setting yet to turn the band off.
+
 ## Customising the commands
 
 A repository can change parts of `/lorvel:task-work`, `/lorvel:task-create` and
@@ -373,8 +418,12 @@ repository. `/lorvel:task-work`, `/lorvel:task-create` and `/lorvel:task-split` 
 loader through Bash under your own permission rules, and only when the repository has one of
 their files; `/lorvel:task-customize` runs its script without asking in the turn you start
 it. Two command hooks, shell scripts too, run on Claude's tool calls: one shows you what the
-loader printed, the other refuses a subagent's look into `.lorvel/`. That is a fact about
-the current contents, not a promise about every future commit.
+loader printed, the other refuses a subagent's look into `.lorvel/`. A hooks module,
+TypeScript in `plugins/lorvel/hooks/band/` that Claude Code runs itself, draws the band
+above the prompt: it reads tasks through the session's Lorvel connection, writes nothing to
+Lorvel, and keeps one value per project key on your machine, the name of the server that
+project's tasks were read from. That is a fact about the current contents, not a promise
+about every future commit.
 
 So: turning it on is a reasonable choice for a team that already trusts this
 repo the way it trusts its own, and an unreasonable one as a default for
@@ -507,6 +556,10 @@ sh tests/customize.test.sh
 sh tests/show.test.sh
 sh tests/fence.test.sh
 ruby tests/ids.test.rb
+claude plugin test plugins/lorvel
 ```
+
+`claude plugin test` runs the band's tests, `plugins/lorvel/hooks/band/band.test.tsx`,
+against a Lorvel server it stands in for; it needs no connection.
 
 `tests/` sits outside the plugin directory, so it is not part of what gets installed.

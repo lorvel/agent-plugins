@@ -1,0 +1,241 @@
+// The band above the prompt: the Lorvel task this session works on, always the
+// top-level one, with how far its subtasks have got. It reads the person's
+// Lorvel server through the session's own connection, and writes nothing.
+//
+// Only a command puts a task on the band: /lorvel:task-work, /lorvel:task-plan
+// or /lorvel:task-split with a ref, typed or run by Claude through the Skill
+// tool. Claude's other Lorvel calls never move it. They name the server a
+// project's tasks live on, and a write to the task on the band, or to one of
+// its subtasks, has it read again; so does the end of each turn.
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, Register, ToolCallResult } from 'claude-code'
+
+import type { BandPhase, BandState } from '../../types'
+import { COMMANDS, LORVEL_CALL, callOf, isWrite, keyOf, laterRefsIn, namedIn, readTop, refIn, storeKey, touches } from './data'
+import { bandFrom, bandView } from './ui'
+
+const band = atom({ plugin: 'lorvel', key: 'band' } as const, null as BandState | null)
+
+/**
+ * How many reads this session has started. Reads can answer out of order: only
+ * the one started last writes what it read, so an older answer never lands on
+ * a newer one.
+ */
+let started = 0
+
+/** The first line of what went wrong. */
+function messageOf(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error)
+
+  return text.split('\n')[0] || 'no answer'
+}
+
+/** The server a project's tasks were last seen on, on this machine, or null. */
+async function serverFor($: EngineInterface, key: string): Promise<string | null> {
+  try {
+    const stored = await $.store.get(storeKey(key))
+
+    return typeof stored === 'string' ? stored : null
+  } catch {
+    return null
+  }
+}
+
+/** Keeps the server of a project's tasks for the next session: a failed write only loses that. */
+async function learn($: EngineInterface, key: string, server: string) {
+  try {
+    const known = await $.store.get(storeKey(key))
+    if (known !== server) {
+      await $.store.set(storeKey(key), server)
+    }
+  } catch {
+    // This session still reads from `server`; only the next one starts without it.
+  }
+}
+
+/**
+ * Reads the top-level task of the band's ref, while that ref is still the one
+ * on the band. A failed read keeps a task already read; with none, the band
+ * says why it could not read one. A read another one started after it writes
+ * nothing.
+ */
+async function load($: EngineInterface, ref: string, server: string) {
+  const now = await read($, band)
+  if (now === null || now.ref !== ref) {
+    return
+  }
+  started += 1
+  const ticket = started
+  const target = now.top?.ref ?? ref
+  try {
+    const top = await readTop($, server, target)
+    if (ticket !== started) {
+      return
+    }
+    await update($, band, (state): BandState | null =>
+      state?.ref === ref ? { ...state, top, phase: 'ready', reason: null } : state,
+    )
+  } catch (error) {
+    if (ticket !== started) {
+      return
+    }
+    const reason = messageOf(error)
+    await update($, band, (state): BandState | null =>
+      state?.ref === ref && state.top === null ? { ...state, phase: 'unreachable', reason } : state,
+    )
+  }
+}
+
+/**
+ * A command named `ref`: it goes on the band. A ref that is the task already on
+ * the band, or one of its subtasks, keeps that task drawn while it is read again.
+ */
+async function pin($: EngineInterface, ref: string) {
+  const key = keyOf(ref)
+  const server = await serverFor($, key)
+  const now = await read($, band)
+  const top = now?.top != null && touches(now.top, [ref]) ? now.top : null
+  const phase: BandPhase = top !== null ? 'ready' : server === null ? 'waiting' : 'reading'
+  await update($, band, (): BandState => ({ ref, key, top, phase, reason: null }))
+  if (server !== null) {
+    await load($, ref, server)
+  }
+}
+
+/**
+ * The task a command's arguments name: their first word that is not a flag,
+ * when it is a ref; else the first ref-shaped word further along whose
+ * project's server is known, so that free text such as `ISO-8601` is not taken
+ * for a task.
+ */
+async function refNamed($: EngineInterface, args: string): Promise<string | null> {
+  const first = refIn(args)
+  if (first !== null) {
+    return first
+  }
+  for (const ref of laterRefsIn(args)) {
+    const server = await serverFor($, keyOf(ref))
+    if (server !== null) {
+      return ref
+    }
+  }
+
+  return null
+}
+
+/** A command ran with `args`: the task they name goes on the band; none named, the band stays. */
+async function commandRan($: EngineInterface, args: string) {
+  const ref = await refNamed($, args)
+  if (ref !== null) {
+    await pin($, ref)
+  }
+}
+
+/**
+ * One of Claude's Lorvel calls answered. Its answer names the server of its
+ * task's project. A band still waiting for that server, or that could not read
+ * its task, reads it now; a write to the task on the band, or to one of its
+ * subtasks, has it read again.
+ */
+async function notice($: EngineInterface, input: Record<string, unknown>, result: ToolCallResult) {
+  const call = callOf(String(input.tool))
+  if (call === null || result.deny !== undefined || result.isError || typeof result.text !== 'string') {
+    return
+  }
+  const named = namedIn(call.tool, result.text)
+  if (named !== null) {
+    await learn($, keyOf(named.ref), call.server)
+  }
+  const now = await read($, band)
+  if (now === null) {
+    return
+  }
+  if (now.phase === 'waiting' || now.phase === 'unreachable') {
+    if (named === null || keyOf(named.ref) !== now.key) {
+      return
+    }
+    // Calls answered together start one read between them: the first to
+    // claim the band moves it to `reading`, and the rest find it there.
+    let isClaimed = false
+    await update($, band, (state): BandState | null => {
+      isClaimed = state?.ref === now.ref && (state.phase === 'waiting' || state.phase === 'unreachable')
+
+      return isClaimed && state !== null ? { ...state, phase: 'reading', reason: null } : state
+    })
+    if (isClaimed) {
+      await load($, now.ref, call.server)
+    }
+
+    return
+  }
+  const isTouched =
+    now.top !== null &&
+    isWrite(call.tool) &&
+    touches(now.top, [input.task_id, input.parent_id, named?.id, named?.ref, named?.parentId])
+  if (isTouched) {
+    const server = await serverFor($, now.key)
+    await load($, now.ref, server ?? call.server)
+  }
+}
+
+/** The turn ended: the task on the band is read again, for what changed outside this session. */
+async function again($: EngineInterface) {
+  const now = await read($, band)
+  if (now === null || now.phase === 'waiting' || now.phase === 'reading') {
+    return
+  }
+  const server = await serverFor($, now.key)
+  if (server !== null) {
+    await load($, now.ref, server)
+  }
+}
+
+export const register: Register = on => {
+  // Every hook here only watches: should one fail, what it watched goes on as
+  // if the band were not there (its `.catch` passes it through), and the reads
+  // it starts run on without holding up the command, the call or the turn.
+  for (const command of COMMANDS) {
+    on('command.run', { command }, async ($, e, next) => {
+      void commandRan($, e.args).catch(() => undefined)
+
+      return next(e)
+    }).catch(($, e, next) => next(e))
+
+    on('tool.call', { tool: 'Skill', skill: command }, async ($, e, next) => {
+      if (next.origin.plugin === 'engine' && e.agentId === undefined) {
+        void commandRan($, e.args ?? '').catch(() => undefined)
+      }
+
+      return next(e)
+    }).catch(($, e, next) => next(e))
+  }
+
+  // The band's own reads come back through here too, with the plugin as their
+  // origin, and must move nothing: only the engine's are Claude's calls.
+  on('tool.call', { tool: LORVEL_CALL }, async ($, e, next) => {
+    const result = await next(e)
+    if (next.origin.plugin === 'engine') {
+      void notice($, e as unknown as Record<string, unknown>, result).catch(() => undefined)
+    }
+
+    return result
+  }).catch(($, e, next) => next(e))
+
+  on('turn.complete', async ($, e, next) => {
+    if (e.agentId === undefined) {
+      void again($).catch(() => undefined)
+    }
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const now = await read($, band)
+    const shown = bandFrom(now)
+    if (e.props.hasSurvey || shown === null) {
+      return next(e)
+    }
+
+    return bandView($.ui.resolve(e), shown)
+  })
+}

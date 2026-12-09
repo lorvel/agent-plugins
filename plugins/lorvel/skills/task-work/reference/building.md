@@ -6,6 +6,8 @@ Read this before phase 3. STOP-3 and what `--auto` does to it are stated in `SKI
 
 ## Phase 3 — Implement
 
+- **Phase 3 builds what the task asked for, and stops there.** The product is everything the definition of done asks for. Where that is not a file — a knowledge unit, a link to it from another unit, a document — writing it is this phase's work, as code is for a change, and so is checking what you built: the gates, reading back a unit you wrote. One with no undo — production data, a schema — is not written here: the hand-over says what you would write, and it waits for STOP-3, as `SKILL.md` says of such changes.
+- **What phase 6 does waits for phase 6**, wherever the plan puts it, even as the very next step: commit and push, proving the deploy live, the knowledge audit, closing the task, proposing knowledge for anything else you learned — and reading `shipping.md`, the file that describes them. They come after phase 4, the hand-over and **STOP-3**.
 - Follow the project's own conventions for structure, package manager and style. They are not in this file. Read the repo's instructions file, and `search_knowledge` for anything it does not cover — a convention you assume is a convention you are inventing.
 - `log_progress` at every meaningful step: something found, something decided, something blocking.
 - Run **this repo's gates** before handing over — the ones its CI runs, plus whatever it has locally. Find out what they are rather than assuming a stack; a project with no gates at all is itself worth telling the user about.
@@ -43,12 +45,16 @@ Neither means making the check of the checks again from the start. The one break
 
 ## Phase 5 — Hand over
 
-- Summarise for the user: **the files changed, grouped by repo**, plus a suggested commit message. Phase 0 ran the loader and no message of yours has carried its **Customisation** list yet ⇒ this summary opens with it, as `SKILL.md` says, `--auto` or not.
+- Summarise for the user **everything this run changed**, so whoever approves sees all of it:
+  - **the files changed, grouped by repo**, plus a suggested commit message;
+  - **what it wrote elsewhere as the task's product** — a knowledge unit, a document — each with its link, and what it would write where that has no undo.
+
+  A run that changed no file hands over the second part alone, with no commit message: nothing to commit is not nothing to approve. Phase 0 ran the loader and no message of yours has carried its **Customisation** list yet ⇒ this summary opens with it, as `SKILL.md` says, `--auto` or not.
 - `log_progress` onto the def this project uses for *code complete, not yet live* — read the vocabulary from the guide; if the project has no such def, say so and stay in `in_progress` rather than inventing one.
 
-That state means **code done, not yet confirmed live**, and it covers both the wait for approval and the deploy that follows. So **`--auto` still enters it**: the flag removes the *waiting*, not the *not yet live*.
+That state means **done, waiting for approval or for the deploy to be confirmed live**: it covers both the wait for approval and the deploy that follows. A run with nothing to deploy enters it too, for the wait alone — even when what it wrote, such as a knowledge unit, can be read the moment it is saved. **`--auto` still enters it**, file or no file: the flag removes the *waiting*, not the state, and phase 6 moves the task on from there.
 
-→ **STOP-3**: wait for approval. **Do not commit or push on your own.** Once approved, carry straight on to phase 6 without asking again. Nobody who can answer reads your reply ⇒ STOP-3 is on whatever flag you were handed: end the command here with the hand-over, as *No one to ask* in `SKILL.md` says, and say in it that the task sits in that def with nothing committed.
+→ **STOP-3**: wait for approval, **whether or not there is anything to commit**. Until it comes, **do not commit or push, and do not start phase 6** — not its file, not the knowledge audit, not closing the task, not any step the plan puts after the hand-over. Once approved, carry straight on to phase 6 without asking again. Nobody who can answer reads your reply ⇒ STOP-3 is on whatever flag you were handed: end the command here with the hand-over, as *No one to ask* in `SKILL.md` says, and say in it that the task sits in that def with nothing committed.
 
 **With `--auto`** ⇒ drop the waiting, but **still print the summary above** so the user can see what is about to ship, then go straight to phase 6. Log it as delegated in advance by the flag; do not write "waiting for approval" when nobody is waiting.
 

@@ -39,8 +39,9 @@ reach you, it hands the questions back to that agent; `/lorvel:task-create`,
 `/lorvel:task-plan` and `/lorvel:task-split` then write nothing, and `/lorvel:task-split`
 hands back the split it would have shown you. `/lorvel:task-work` stops at the first of
 its gates that would wait for you and hands back the questions, the plan or the change it
-would have shown you. By then it may have written the plan, moved the task's status and
-changed files, and it says what it wrote; run that way, it never commits or pushes. Only your own answer, to a run whose reply you
+would have shown you. By then it may have written the plan, moved the task's status,
+changed files and written what the task asked for elsewhere, such as a knowledge unit,
+and it says what it wrote; run that way, it never commits or pushes. Only your own answer, to a run whose reply you
 read, approves a split or a change: an approval another agent passes on does not. And
 `--auto` and `--no-plan` count only when you type them: Claude adds neither to a run you
 asked for in plain words, and one an agent passes on turns no gate off. Asking to see the
@@ -49,8 +50,11 @@ plan first counts as `--plan`.
 
 `/lorvel:task-work` assumes your setup already has a way to review a change and a
 way to commit one; it says when to reach for them and leaves the choice to you.
-It never commits or pushes on its own unless you pass `--auto`, and even then a
-change with no undo — a migration, a deploy pin — falls back to waiting for you.
+Unless you pass `--auto`, it shows you what it changed and waits before it commits,
+pushes, audits the knowledge or closes the task — and it waits the same way when a
+task changed no file, showing instead what it wrote, such as a knowledge unit. Even
+with `--auto`, a change with no undo — a migration, a deploy pin — falls back to
+waiting for you.
 
 `/lorvel:task-plan` is the planning on its own, for when you want to read a plan
 before any work starts. It writes the plan onto the task, and one entry in the task's
@@ -409,11 +413,12 @@ command body, so they describe what it should do rather than what it happens to
 do.
 
 `plugins/lorvel/evaluations/task-work.json` does the same for `/lorvel:task-work`,
-but only for four parts of it: the customisation that came with `.lorvel/`, how
+but only for five parts of it: the customisation that came with `.lorvel/`, how
 the command gets to a plan, where it puts a check of the checks when a task's
 plan or the project asks for one — a run that breaks the code on purpose, or puts
-back the code from before the change, to see whether a check goes red — and who may
-start it, with where a run nobody can answer stops. The rest of the command — how it
+back the code from before the change, to see whether a check goes red — where a run
+whose work changes no file stops, and who may start it, with where a run nobody can
+answer stops. The rest of the command — how it
 commits and pushes when you run it — still has no written criteria, which is worth
 saying plainly rather than leaving to be inferred.
 

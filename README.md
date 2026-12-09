@@ -52,7 +52,8 @@ plan first counts as `--plan`.
 way to commit one; it says when to reach for them and leaves the choice to you.
 Unless you pass `--auto`, it shows you what it changed and waits before it commits,
 pushes, audits the knowledge or closes the task — and it waits the same way when a
-task changed no file, showing instead what it wrote, such as a knowledge unit. Even
+task changed no file, showing instead what it wrote, such as a knowledge unit. With
+`--auto` it still shows you that before it commits, then goes on without waiting. Even
 with `--auto`, a change with no undo — a migration, a deploy pin — falls back to
 waiting for you.
 
@@ -211,7 +212,7 @@ Claude is told to list, early in the run, what applied and which file it came fr
 what was refused and why. For `/lorvel:task-work` that list is not reliable: a run that
 stops to ask you usually shows it, while one that goes straight through, `--auto` above
 all, often does not. So for that command the plugin does not leave it to Claude: the first
-of its two hooks, in `hooks/hooks.json`, shows you what the loader printed as soon as it
+of its three hooks, in `hooks/hooks.json`, shows you what the loader printed as soon as it
 has run. In the terminal it sits under the loader's call, as `PostToolUse:Bash says: Customisation from
 .lorvel/, …`; the Agent SDK and `--output-format stream-json` carry it as a `system`
 message of subtype `informational`. It holds the loader's own lines, in English, without
@@ -239,6 +240,28 @@ Once the command has run, the hook holds for the rest of the session, not only f
 run. Claude Code cannot filter `Grep` and `Glob` calls by path before it starts a hook, so
 this one starts on each of them, in every session, at a cost of a few milliseconds.
 
+**With `--auto`, the hand-over still comes first.** `--auto` drops the wait before
+`/lorvel:task-work` commits, not the hand-over: you should see what is about to ship
+before it ships. Told to write it in chat, a run that went straight through moved on
+without it in every run we measured, sometimes sure it had shown you what it had only
+thought; a hook that refused to let it ship until it had written one stopped most of the
+runs it held. What every run does write is the note of the log entry that moves the task
+to its status for work done, not yet live, so with `--auto` Claude is told to write its
+hand-over there — the files by repository and the commit message, or what it wrote
+elsewhere with its link — and the plugin's third hook, `scripts/lorvel-handover`, shows
+you that note the moment the entry is saved, before anything else runs. It turns the
+`lorvel://` links in it into webapp links under the task's project, built from the task's
+own link in the server's answer, and cuts a note over 6,000 bytes at a line break. It does
+not judge what the note says. It shows it only for a run of `/lorvel:task-work` with
+`--auto`, only for the main conversation's move to a status of the project's own — not
+"in progress", "done" or "dropped" — and only until a task is closed or dropped: it reads
+the session's transcript for that, and stays silent whenever it cannot tell. Without
+`--auto`, the hand-over is the message the command stops at. In a project with no status
+between "in progress" and "done" there is no such move, and Claude's instructions are all
+there is. Claude Code cannot filter MCP calls by their input before it starts a hook, so
+this one starts after each log entry of a Lorvel server, in every session, at a cost of a
+few milliseconds when the session has not run `/lorvel:task-work` with `--auto`.
+
 **What the loader refuses.** A script that ships with the plugin,
 `plugins/lorvel/scripts/lorvel-load`, reads these files before Claude sees anything,
 and Claude is told never to open them itself. A file that contains invisible Unicode
@@ -256,7 +279,7 @@ file rendered by a code host sees. Only `.lorvel/`
 in the session folder is read — never a parent folder's or a subfolder's — and only
 files named exactly `task-work.md`, `task-work.local.md`, `task-create.md`,
 `task-create.local.md`, `task-split.md` and `task-split.local.md`. The scripts need `sh`, `awk`, `od`, `find` and `grep`; `/lorvel:task-customize`
-also runs git, to see what git ignores.
+also runs git, to see what git ignores, and the hand-over hook `sleep`.
 
 `/lorvel:task-work`, `/lorvel:task-create` and `/lorvel:task-split` each read their two
 files with that loader once the command has started — none runs anything before Claude
@@ -413,14 +436,15 @@ command body, so they describe what it should do rather than what it happens to
 do.
 
 `plugins/lorvel/evaluations/task-work.json` does the same for `/lorvel:task-work`,
-but only for five parts of it: the customisation that came with `.lorvel/`, how
+but only for six parts of it: the customisation that came with `.lorvel/`, how
 the command gets to a plan, where it puts a check of the checks when a task's
 plan or the project asks for one — a run that breaks the code on purpose, or puts
 back the code from before the change, to see whether a check goes red — where a run
-whose work changes no file stops, and who may start it, with where a run nobody can
-answer stops. The rest of the command — how it
-commits and pushes when you run it — still has no written criteria, which is worth
-saying plainly rather than leaving to be inferred.
+whose work changes no file stops, where the hand-over goes with `--auto` — to you,
+in chat, before anything of phase 6 — and who may start it, with where a run nobody
+can answer stops. The rest of the command — how it commits, pushes and proves the
+change live — still has no written criteria, which is worth saying plainly rather
+than leaving to be inferred.
 
 `plugins/lorvel/evaluations/task-customize.json` does the same for
 `/lorvel:task-customize`, written from its definition of done before the runs that

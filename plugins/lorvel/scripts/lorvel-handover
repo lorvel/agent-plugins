@@ -1,0 +1,60 @@
+#!/bin/sh
+# lorvel-handover — the plugin's PostToolUse hook (hooks/hooks.json) that shows the user the
+# hand-over of a /lorvel:task-work --auto run, before that run ships.
+#
+# --auto drops the wait at STOP-3, not the hand-over: the user should see what is about to ship
+# before it does. Told to write it in chat, a run that went straight through moved on without it in
+# every run measured, sometimes sure it had written what it had only thought; and a hook that
+# refused to let the run ship until it wrote one stopped most runs it held. What every run did
+# write is the note of the log_progress call that moves the task to its def for work done, and
+# reference/building.md tells Claude to write its hand-over there with --auto. So the moment that
+# call succeeds, this hook shows that note to the user, under a line saying where it comes from:
+# before the next call, so before anything of phase 6 runs.
+#
+# Always exits 0, and prints nothing unless lorvel-handover.awk finds the call is such a move, by
+# the main conversation, with a note, and lorvel-handover-scan.awk then finds, in the session's
+# transcript, that the latest call to task-work before it carries --auto and that no task was
+# closed or dropped since. A run without --auto stops at STOP-3 and shows its hand-over there.
+
+set -f
+LC_ALL=C
+export LC_ALL
+here=$(cd "$(dirname "$0")" 2>/dev/null && pwd) || exit 0
+
+v=$(awk -f "$here/lorvel-json.awk" -f "$here/lorvel-handover.awk" 2>/dev/null) || exit 0
+nl='
+'
+case $v in
+  "show$nl"*"$nl"*"$nl"*) rest=${v#"show$nl"} ;;
+  *) exit 0 ;;
+esac
+t=${rest%%"$nl"*}
+rest=${rest#*"$nl"}
+id=${rest%%"$nl"*}
+msg=${rest#*"$nl"}
+case $msg in *"$nl"*|'') exit 0 ;; esac
+case $id in '') exit 0 ;; esac
+[ -n "$t" ] && [ -f "$t" ] && [ -r "$t" ] || exit 0
+
+# A session that has never run task-work with --auto, as lorvel-fence tells a task-work session.
+grep -q -F \
+  -e '"content":"<command-message>lorvel:task-work</command-message>' \
+  -e '"text":"<command-message>lorvel:task-work</command-message>' \
+  -e '"skill":"lorvel:task-work"' \
+  -- "$t" 2>/dev/null || exit 0
+# The flag as the user typed it or the model passed it, not the command's own text, which names it.
+grep -q -E -e '<command-args>[^<]*--auto' -e '"args":"[^"]*--auto' -- "$t" 2>/dev/null || exit 0
+
+# Claude Code writes the call's line to the transcript a moment after the call starts; by the time
+# the call has answered it is there, but wait for it a little rather than read a transcript that
+# has not caught up.
+n=0
+until grep -q -F -e "\"id\":\"$id\"" -- "$t" 2>/dev/null; do
+  n=$((n + 1))
+  [ "$n" -le 30 ] || exit 0
+  sleep 0.1 2>/dev/null || { sleep 1; n=$((n + 9)); }
+done
+
+[ "$(awk -v id="$id" -f "$here/lorvel-handover-scan.awk" -- "$t" 2>/dev/null)" = show ] || exit 0
+printf '{"systemMessage":"%s"}\n' "$msg"
+exit 0

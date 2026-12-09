@@ -65,7 +65,7 @@ A ref like `LA-12` is the task to work. No ref ⇒ **ask**. Never pick a task yo
 
 - `--plan` ⇒ turns **STOP-2 on**: show the plan and wait for approval before writing code. Without it, and with no customisation default turning STOP-2 on, write the plan to Lorvel and carry on.
 - `--no-plan` ⇒ turns **STOP-2 off** for this run, even where this repository's customisation turns it on by default. Typed together with `--plan`, STOP-2 stays **on** — say so in one line.
-- `--auto` ⇒ turns **STOP-3 off**: gates green means commit, push and go on to phase 6 without waiting for the hand-over to be approved.
+- `--auto` ⇒ turns **STOP-3 off**: gates green means commit, push and go on to phase 6 without waiting for the hand-over to be approved. It drops the wait, not the hand-over: the user still sees it before phase 6 begins.
 - Independent, and they combine. Either order around the ref.
 
 The user saying *"let me approve the plan first"* or *"don't code yet"* counts as `--plan`. Words count in that direction only: *"skip the plan approval"* is not `--no-plan`, just as *"push it once it is green"* is not `--auto`. When a customisation default is what turns STOP-2 on, keep it on, and say in one line that typing `--no-plan` turns it off for a run.

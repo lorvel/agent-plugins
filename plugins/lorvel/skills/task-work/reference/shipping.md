@@ -6,7 +6,7 @@ Read this before phase 6, including when phase 0 sends you straight here. The kn
 
 ## Phase 6 — Ship, verify, and close
 
-Enter here once the user approved at STOP-3, **or** with `--auto` and the gates green — never when nobody who can answer reads your reply, as *No one to ask* in `SKILL.md` says.
+Enter here once the user approved at STOP-3, **or** with `--auto` and the gates green — never when nobody who can answer reads your reply, as *No one to ask* in `SKILL.md` says. With `--auto`, a run that went through phase 5 put its hand-over in the note of its move to the def for code done, which the plugin shows the user, or in chat where the project has no such def; this run did and it is in neither ⇒ write it in chat now, opening with the bold line **Hand-over**, before the step you start at.
 
 1. **Commit and push**, one repo at a time, in **dependency order** — whatever the others build on goes first, its consumers after. If an earlier repo's pipeline is not green yet, **do not push the next one**. A chain broken in the middle is worse than nothing deployed, and with `--auto` nobody is watching.
 2. **Watch the pipeline**, if this project has one. A failure that looks transient rather than caused by the change ⇒ retry it **before** digging into the logs. No pipeline ⇒ skip to step 3 and say you did — with nothing between the push and production, that live check is the only gate left.

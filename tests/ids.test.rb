@@ -348,7 +348,7 @@ end
 # POSIX awk refuses a function parameter named like a function, and gawk --posix enforces it; the
 # loader runs these files together.
 PROGRAMS = [%w[lorvel-token.awk lorvel-ids.awk lorvel-read.awk], %w[lorvel-ids.awk lorvel-sections.awk], %w[lorvel-token.awk lorvel-check.awk],
-            %w[lorvel-ids.awk lorvel-points.awk]]
+            %w[lorvel-ids.awk lorvel-points.awk], %w[lorvel-json.awk lorvel-handover.awk], %w[lorvel-handover-scan.awk]]
 PROGRAMS.each do |files|
   srcs = files.map { |f| File.read(File.join(PLUGIN, "scripts", f)) }
   funcs = srcs.flat_map { |t| t.scan(/^function\s+(\w+)\s*\(/).flatten }

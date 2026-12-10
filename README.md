@@ -369,7 +369,7 @@ file rendered by a code host sees. Only `.lorvel/`
 in the session folder is read — never a parent folder's or a subfolder's — and only
 files named exactly `task-work.md`, `task-work.local.md`, `task-create.md`,
 `task-create.local.md`, `task-split.md` and `task-split.local.md`. The scripts need `sh`, `awk`, `od`, `find` and `grep`; `/lorvel:task-customize`
-also runs git, to see what git ignores, and the hand-over hook `sleep`.
+also runs git, to see what git ignores.
 
 `/lorvel:task-work`, `/lorvel:task-create` and `/lorvel:task-split` each read their two
 files with that loader once the command has started — none runs anything before Claude
@@ -462,8 +462,10 @@ to `.gitignore` in the session folder and to `.worktreeinclude` at the root of t
 repository. `/lorvel:task-work`, `/lorvel:task-create` and `/lorvel:task-split` run the
 loader through Bash under your own permission rules, and only when the repository has one of
 their files; `/lorvel:task-customize` runs its script without asking in the turn you start
-it. Two command hooks, shell scripts too, run on Claude's tool calls: one shows you what the
-loader printed, the other refuses a subagent's look into `.lorvel/`. A hooks module,
+it. Four command hooks, shell scripts too, run on Claude's tool calls: one shows you what the
+loader printed, one refuses a subagent's look into `.lorvel/`, one tells you and Claude after
+each `get_task` whether the task's Ship mode lets the run ship without waiting, and one shows
+you the hand-over of a run that ships without waiting. A hooks module,
 TypeScript in `plugins/lorvel/hooks/band/` that Claude Code runs itself, draws the band
 above the prompt: it reads tasks through the session's Lorvel connection, writes nothing to
 Lorvel, and keeps one value per project key on your machine, the name of the server that

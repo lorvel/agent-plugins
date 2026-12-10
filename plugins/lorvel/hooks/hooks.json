@@ -1,5 +1,5 @@
 {
-  "description": "Shows the person running /lorvel:task-work which .lorvel/ customisation applies, as the plugin's loader printed it, keeps subagents out of .lorvel/ in a session that has run it, tells them and Claude whether the task's Ship mode lets the run ship without waiting, and shows the hand-over of a run that ships without waiting, as its log entry holds it, before the run ships",
+  "description": "Shows the person running /lorvel:task-work which .lorvel/ customisation applies, as the plugin's loader printed it, keeps subagents out of .lorvel/ in a session that has run it, tells them and Claude whether the task's Ship mode lets the run ship without waiting, shows the hand-over of a run that ships without waiting, as its log entry holds it, before the run ships, and tells Claude, in a run started with --chain, to go on to the next subtask once one closes",
   "hooks": {
     "PostToolUse": [
       {
@@ -29,6 +29,11 @@
           {
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/lorvel-handover\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/lorvel-chain\"",
             "timeout": 10
           }
         ]

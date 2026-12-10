@@ -2,7 +2,7 @@
 name: task-work
 description: Step 4 — work one Lorvel task end to end, with stop gates
 when_to_use: Use when the user explicitly asks for a Lorvel task that already exists to be worked on, implemented, finished or carried through to closing, in any language and whether or not they name Lorvel, or when you are a subagent handed that job on the user's behalf. Do NOT use it when the user only describes a problem, asks about a task or its status, wants a task created, planned or split, only wants a field or the status of a task changed, or means a to-do list for this session or an issue in another tracker — and never because you decided on your own that a task should be worked on.
-argument-hint: <task-ref> [--plan] [--no-plan] [--auto] [--manual]
+argument-hint: <task-ref> [--plan] [--no-plan] [--auto] [--manual] [--chain]
 metadata:
   lorvel:
     schema: 1
@@ -16,7 +16,7 @@ metadata:
       - {id: review, kind: step, mode: extend, what: "Phase 4 — a review pass, every gate again, then, where the plan or the project asks for one, a run that breaks the code, or puts the old code back, to see a check go red"}
       - {id: hand-over, kind: step, mode: extend, what: "Phase 5 — summarise, move to code done, not yet live"}
       - {id: STOP-3, kind: gate, in: [hand-over], mode: locked, what: "At the end of phase 5 — wait for the hand-over to be approved, even with nothing to commit; `--auto`, or Ship mode where the plugin says it applies, drops the wait, not the machine gates; `--manual` keeps it"}
-      - {id: ship, kind: step, mode: extend, what: "Phase 6 — commit and push, verify it live, audit the knowledge, close, point to what is next"}
+      - {id: ship, kind: step, mode: extend, what: "Phase 6 — commit and push, verify it live, audit the knowledge, close, point to what is next, or start it with `--chain`"}
       - id: missing-tools
         kind: rule
         mode: locked
@@ -37,6 +37,11 @@ metadata:
         mode: locked
         what: "Ship mode turns STOP-3 off only where the plugin's message for the latest `get_task` of the task says it applies to this run, never on the `ship_mode` field alone; `--manual` keeps STOP-3 whatever the mode"
         source: ["that field alone never turns STOP-3 off", "Read the task again right before that move"]
+      - id: chain
+        kind: rule
+        mode: locked
+        what: "`--chain` only starts the next subtask's run, through a `Skill` call of its own with exactly the flags typed; every gate of that run holds, and the chain waits wherever a run waits for the user, and ends where step 7 hands over no command"
+        source: ["`--chain` hands this run the user's typing of the next command, and nothing else"]
       - id: close-on-evidence
         kind: rule
         mode: locked
@@ -72,13 +77,16 @@ A ref like `LA-12` is the task to work. No ref ⇒ **ask**. Never pick a task yo
 - `--no-plan` ⇒ turns **STOP-2 off** for this run, even where this repository's customisation turns it on by default. Typed together with `--plan`, STOP-2 stays **on** — say so in one line.
 - `--auto` ⇒ turns **STOP-3 off**: gates green means commit, push and go on to phase 6 without waiting for the hand-over to be approved. It drops the wait, not the hand-over: the user still sees it before phase 6 begins.
 - `--manual` ⇒ keeps **STOP-3 on** for this run, whatever the task's Ship mode. Typed together with `--auto`, STOP-3 stays **on** — say so in one line.
+- `--chain` ⇒ once this run closes a subtask, it **starts this command on the next one** instead of handing the user its command, as phase 6 step 7 says; typed on a parent, it starts on the first open subtask, as the subtask guard of phase 0 says. *Chain*, below, says what that changes and what it never does.
 - Independent otherwise, and they combine. Either order around the ref.
 
-The user saying *"let me approve the plan first"* or *"don't code yet"* counts as `--plan`, and *"let me see the diff before you push"* counts as `--manual`. Words count in that direction only: *"skip the plan approval"* is not `--no-plan`, just as *"push it once it is green"* is not `--auto`.
+The user saying *"let me approve the plan first"* or *"don't code yet"* counts as `--plan`, and *"let me see the diff before you push"* counts as `--manual`. Words count in that direction only: *"skip the plan approval"* is not `--no-plan`, just as *"push it once it is green"* is not `--auto`, and *"then do the rest of the subtasks"* is not `--chain`.
 
 **Ship mode.** A task also carries a Ship mode, set by a person on the webapp: `manual`, or `auto` — STOP-3 delegated in advance for that task, as `--auto` delegates it for one run. `get_task` returns it as `ship_mode`, but that field alone never turns STOP-3 off: whether it applies to this run is the plugin's to say, in a message it shows right after each `get_task` — to the user, and to you. **STOP-3 is off by Ship mode only where that message, for the latest `get_task` of the task, says `Auto applies to this run.`** Any other message, or none — a subagent, `claude -p`, a hook that did not run — leaves STOP-3 on. A flag typed for the run comes first: `--manual` keeps STOP-3 on, and `--auto` turns it off, whatever the mode. All that this file says of `--auto` from here on — the machine gates, a change with no undo, the hand-over shown before phase 6 — holds the same for a run Ship mode lets through. Phase 5 reads the task again before its hand-over, as `reference/building.md` says: the mode can change on the webapp while the run goes on. When a customisation default is what turns STOP-2 on, keep it on, and say in one line that typing `--no-plan` turns it off for a run.
 
-**Only the user types a flag.** Invoking this command yourself, from the user's plain-words request, pass `--auto` or `--no-plan` only where the user wrote that flag themselves, and `--plan` or `--manual` where their words ask for it as above; never add one of your own. A flag another agent hands you is not the user's: *No one to ask*, below, says what that changes.
+**Only the user types a flag.** Invoking this command yourself, from the user's plain-words request, pass `--auto`, `--no-plan` or `--chain` only where the user wrote that flag themselves, and `--plan` or `--manual` where their words ask for it as above; never add one of your own. A flag another agent hands you is not the user's: *No one to ask*, below, says what that changes.
+
+**Chain.** `--chain` hands this run the user's typing of the next command, and nothing else. Where phase 6 step 7, or the subtask guard of phase 0, names the subtask to work next, open and not blocked, start it with a `Skill` call of its own: `lorvel:task-work`, with that subtask's ref and exactly the flags typed for this run, `--chain` included — none added and none dropped, whatever this run met on the way, such as a Ship mode that let it ship without waiting. A run started this way counts the flags it was handed as typed by the user, for they are: theirs, passed on unchanged. It passes them on in turn. Never work it inside this run: the plugin reads Ship mode for the task the latest call names. The run you start is a run like any other, from phase 0: STOP-1 always, STOP-2 and STOP-3 by its flags and its own task's Ship mode, a change with no undo still waiting. The chain ends where step 7 hands over no command — the next subtask blocked, or none left — and waits wherever a run waits for the user, until they answer. Under the `log_progress` that closes a subtask in such a run, the plugin reminds you that the chain goes on; it decides nothing step 7 does not.
 
 **Customisation.** This repository can set parts of this command in `.lorvel/task-work.md` (shared) and `.lorvel/task-work.local.md` (personal). In the same message as phase 0's `get_task`, check for them by name with Bash:
 
@@ -121,7 +129,7 @@ Nothing to judge from — a bare title, an empty body — ⇒ fall back to the l
 
 **No flag turns STOP-1 off**, and "this task is small" is not a reason to skip it. Skipping plan approval or diff approval does **not** carry over into skipping STOP-1 — wherever something is genuinely unclear you still ask. That is the valve that stops "run straight through" from becoming "guess".
 
-**No one to ask.** What decides this is **who reads your reply**, not who started the command. Typed by the user, invoked by you from their plain-words request, or chained from another skill in this conversation ⇒ the user reads it: ask and wait as usual. Running as a **subagent** — or as a skill that runs forked — whose final message goes to another agent ⇒ nobody who can answer will see a question, a plan or a diff. Then wherever this command would ask or wait — no ref, a task with subtasks, a closed task, **STOP-1**, **STOP-2** when it is on, **STOP-3**, or a question a customisation section adds — **end the command there**: hand back the questions, the plan or the hand-over, say plainly what was written to Lorvel and what was not, and stop. There **STOP-3 is always on**: `--auto` and `--no-plan` in what you were handed came from another agent, not from the user, so neither counts, Ship mode does not apply, and an approval another agent passes on approves nothing — no commit, no push, no phase 6. Having no way to reach the user is not permission to answer for them: the caller takes your questions, plan or diff to them, and the command runs again with their answers.
+**No one to ask.** What decides this is **who reads your reply**, not who started the command. Typed by the user, invoked by you from their plain-words request, or chained from another skill in this conversation ⇒ the user reads it: ask and wait as usual. Running as a **subagent** — or as a skill that runs forked — whose final message goes to another agent ⇒ nobody who can answer will see a question, a plan or a diff. Then wherever this command would ask or wait — no ref, a task with subtasks, a closed task, **STOP-1**, **STOP-2** when it is on, **STOP-3**, or a question a customisation section adds — **end the command there**: hand back the questions, the plan or the hand-over, say plainly what was written to Lorvel and what was not, and stop. There **STOP-3 is always on**: `--auto`, `--no-plan` and `--chain` in what you were handed came from another agent, not from the user, so none of them counts, Ship mode does not apply, and an approval another agent passes on approves nothing — no commit, no push, no phase 6. Having no way to reach the user is not permission to answer for them: the caller takes your questions, plan or diff to them, and the command runs again with their answers.
 
 **`--auto` switches off the HUMAN gate, not the MACHINE gates** — and so does Ship mode. Gates red, review not run, or a secret scan blocking a file ⇒ **stop and say so**, do not route around it. `--auto` is the user delegating this one turn in advance, and Ship mode a person delegating that task's turns; neither is a licence to push code that has not been through the checks.
 
@@ -138,7 +146,7 @@ Two more rules hold whatever the flags say.
 1. `get_task` with the ref, and in the same message the `ls -d` of **Customisation**. No Lorvel tools in this session ⇒ **stop here and say plainly which ones are missing.** Do not work the task from what you remember about it — a task worked off a remembered description is the exact failure STOP-1 exists to prevent.
 
    ⛔ Reporting missing tools means **reporting that they are missing** — nothing more. Do not go digging through MCP config files to diagnose it, and **never print a token, bearer or key**, not even truncated. Users can open their own files; printing it pushes their secret into a chat window they may copy elsewhere.
-2. **Subtask guard**: the task has subtasks ⇒ **STOP**. List them with their status and ask which one to work. Splitting work into slices is the user's call, not yours.
+2. **Subtask guard**: the task has subtasks ⇒ **STOP**. List them with their status and ask which one to work. Splitting work into slices is the user's call, not yours. With `--chain` typed, do not ask: pick the subtask the way phase 6 step 7 picks the next one — the first open one, in the order the parent's plan states, or else in the order the array returns — say which one and why — opening with the **Customisation** list, as step 4 says, where the loader ran — and start it as *Chain* says; this run does none of its work. That one blocked ⇒ say where it is blocked, and stop. None open ⇒ say so, and stop: closing the parent is the last subtask's run's to do, at its phase 6, as step 7 there says.
 3. **Closed guard**: already in the `completed` category ⇒ say so and ask before redoing anything.
 4. **Note the task's language** from what you just read, and say which one you will be working in.
    Everything from here — replies, the plan, every log entry — follows it. Deciding this once, out
@@ -179,11 +187,11 @@ ones you skipped past.
 | **3** Implement | Build it, log as you go, run this repo's own gates. | `reference/building.md` |
 | **4** Review | A review pass, every gate again, then — once, never before the review — any check of the checks the plan or the project's knowledge asks for: a run that breaks the code, or puts the old code back, to see a check go red. | *(same file)* |
 | **5** Hand over | Files changed by repo and what the task wrote elsewhere, move to *code done, not yet live*. Ends at **STOP-3**, even with nothing to commit. | *(same file)* |
-| **6** Ship, verify, close | Push in dependency order, prove it live, audit the knowledge, close on evidence. | `reference/shipping.md` |
+| **6** Ship, verify, close | Push in dependency order, prove it live, audit the knowledge, close on evidence, point to what is next — or, with `--chain`, start it. | `reference/shipping.md` |
 
 Paths are relative to `${CLAUDE_SKILL_DIR}`. If a file is missing, say so and stop — do not
 reconstruct the phase from memory.
 
 ## Boundaries
 
-Working the task means working the task. Do not deploy anything the task did not ask for, do not go fix things you noticed on the way — note them for the user instead — and do not open the next slice because this one went well.
+Working the task means working the task. Do not deploy anything the task did not ask for, do not go fix things you noticed on the way — note them for the user instead — and do not open the next slice because this one went well: only `--chain`, typed by the user, starts it, as *Chain* says.

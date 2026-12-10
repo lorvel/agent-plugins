@@ -15,7 +15,7 @@ MODES = %w[locked extend replace optional]
 KINDS = %w[step gate rule]
 # A skill edit never relaxes a locked ID (ids.md), so the locked set only grows.
 LOCKED = {
-  "task-work" => %w[STOP-1 STOP-2 STOP-3 missing-tools machine-gates no-undo close-on-evidence knowledge-audit no-one-to-ask no-secrets loader-only],
+  "task-work" => %w[STOP-1 STOP-2 STOP-3 missing-tools machine-gates no-undo chain close-on-evidence knowledge-audit no-one-to-ask no-secrets loader-only],
   "task-create" => %w[GATE-1 GATE-2 ask recheck no-one-to-ask no-secrets loader-only],
   "task-plan" => %w[GATE-1 GATE-2 GATE-3 ask plan-only no-one-to-ask no-secrets],
   "task-split" => %w[GATE-1 GATE-2 GATE-3 GATE-4 propose split-only no-one-to-ask no-secrets loader-only],

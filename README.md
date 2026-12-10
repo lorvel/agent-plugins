@@ -43,8 +43,8 @@ would have shown you. By then it may have written the plan, moved the task's sta
 changed files and written what the task asked for elsewhere, such as a knowledge unit,
 and it says what it wrote; run that way, it never commits or pushes. Only your own answer, to a run whose reply you
 read, approves a split or a change: an approval another agent passes on does not. And
-`--auto` and `--no-plan` count only when you type them: Claude adds neither to a run you
-asked for in plain words, and one an agent passes on turns no gate off. Asking to see the
+`--auto`, `--no-plan` and `--chain` count only when you type them: Claude adds none of them
+to a run you asked for in plain words, and one an agent passes on counts for nothing. Asking to see the
 plan first counts as `--plan`, and asking to see the change before it is pushed counts as
 `--manual`.
 `/lorvel:task-customize` still runs only when you type it.
@@ -68,6 +68,17 @@ task back to Manual on the webapp while a run goes on stops that run's push. `--
 keeps the wait for one run whatever the task's mode, and wins over `--auto` typed beside it.
 A task whose parent is Manual is held at Manual. Typed for a run, `--auto` still works on a
 Manual task.
+
+`--chain` works the subtasks of a task one after another without your typing each command.
+Typed on a subtask — `/lorvel:task-work LA-13 --chain` — it has `/lorvel:task-work` start the
+next open subtask itself once that one closes, in the order the parent's plan or its list of
+subtasks gives, with the flags you typed; typed on the parent, it starts on the first open
+subtask. It starts each run and nothing more: every subtask still goes through every gate,
+asks you what is unclear, and follows its own Ship mode, so a chain without `--auto` waits at
+each hand-over. It stops at a subtask that is blocked, and after the last one, where it checks
+the parent's definition of done. Every subtask runs in the same conversation, so a long chain
+fills the context; the plugin carries the chain across a compaction, not what each subtask
+read.
 
 `/lorvel:task-plan` is the planning on its own, for when you want to read a plan
 before any work starts. It writes the plan onto the task, and one entry in the task's
@@ -284,7 +295,7 @@ Claude is told to list, early in the run, what applied and which file it came fr
 what was refused and why. For `/lorvel:task-work` that list is not reliable: a run that
 stops to ask you usually shows it, while one that goes straight through, `--auto` above
 all, often does not. So for that command the plugin does not leave it to Claude: the first
-of its four hooks, in `hooks/hooks.json`, shows you what the loader printed as soon as it
+of its five hooks, in `hooks/hooks.json`, shows you what the loader printed as soon as it
 has run. In the terminal it sits under the loader's call, as `PostToolUse:Bash says: Customisation from
 .lorvel/, …`; the Agent SDK and `--output-format stream-json` carry it as a `system`
 message of subtype `informational`. It holds the loader's own lines, in English, without
@@ -354,6 +365,20 @@ there is. Claude Code cannot filter MCP calls by their input before it starts a 
 this one starts after each log entry of a Lorvel server, in every session, at a cost of a
 few milliseconds when the session has not run `/lorvel:task-work` with `--auto`, nor had
 the plugin say Auto applies.
+
+**A chain outlives a compaction.** `--chain` is typed once, at the top of a run that can
+outlast a compaction, and a rule Claude has to remember across one is a rule it can forget.
+So the plugin's fifth hook, `scripts/lorvel-chain`, runs after each log entry of a Lorvel
+server, and when the main conversation's entry closes a subtask in a run started with
+`--chain` — typed by you, or passed on by the run before it — it tells Claude to go on, with
+the flags to pass on as you typed them, and tells you so in one line. It reads the session's
+transcript for that run, and the transcript keeps the lines from before a compaction. It
+decides nothing itself: Claude still picks the next subtask as it picks the one whose command
+it would have handed you, and stops where that one is blocked or none is left. It says
+nothing for a subagent's call, for a task with no parent, for a run without `--chain` or of
+another task, and whenever it cannot read the answer or the transcript. Like the hand-over's,
+it starts after each log entry of a Lorvel server, in every session, at a cost of a few
+milliseconds when the session has not run `/lorvel:task-work` with `--chain`.
 
 **What the loader refuses.** A script that ships with the plugin,
 `plugins/lorvel/scripts/lorvel-load`, reads these files before Claude sees anything,
@@ -465,10 +490,11 @@ to `.gitignore` in the session folder and to `.worktreeinclude` at the root of t
 repository. `/lorvel:task-work`, `/lorvel:task-create` and `/lorvel:task-split` run the
 loader through Bash under your own permission rules, and only when the repository has one of
 their files; `/lorvel:task-customize` runs its script without asking in the turn you start
-it. Four command hooks, shell scripts too, run on Claude's tool calls: one shows you what the
+it. Five command hooks, shell scripts too, run on Claude's tool calls: one shows you what the
 loader printed, one refuses a subagent's look into `.lorvel/`, one tells you and Claude after
-each `get_task` whether the task's Ship mode lets the run ship without waiting, and one shows
-you the hand-over of a run that ships without waiting. A hooks module,
+each `get_task` whether the task's Ship mode lets the run ship without waiting, one shows
+you the hand-over of a run that ships without waiting, and one tells Claude, in a run you
+started with `--chain`, to go on to the next subtask once one closes. A hooks module,
 TypeScript in `plugins/lorvel/hooks/band/` that Claude Code runs itself, draws the band
 above the prompt: it reads tasks through the session's Lorvel connection, writes nothing to
 Lorvel, and keeps one value per project key on your machine, the name of the server that
@@ -536,14 +562,14 @@ command body, so they describe what it should do rather than what it happens to
 do.
 
 `plugins/lorvel/evaluations/task-work.json` does the same for `/lorvel:task-work`,
-but only for seven parts of it: the customisation that came with `.lorvel/`, how
+but only for eight parts of it: the customisation that came with `.lorvel/`, how
 the command gets to a plan, where it puts a check of the checks when a task's
 plan or the project asks for one — a run that breaks the code on purpose, or puts
 back the code from before the change, to see whether a check goes red — where a run
 whose work changes no file stops, where the hand-over goes with `--auto` — to you,
 in chat, before anything of phase 6 — when Ship mode lets a run ship without `--auto`,
-and who may start it, with where a run nobody
-can answer stops. The rest of the command — how it commits, pushes and proves the
+who may start it, with where a run nobody
+can answer stops, and how `--chain` starts the next subtask and where it stops. The rest of the command — how it commits, pushes and proves the
 change live — still has no written criteria, which is worth saying plainly rather
 than leaving to be inferred.
 
@@ -609,6 +635,7 @@ sh tests/show.test.sh
 sh tests/fence.test.sh
 sh tests/ship.test.sh
 sh tests/handover.test.sh
+sh tests/chain.test.sh
 ruby tests/ids.test.rb
 claude plugin test plugins/lorvel
 ```

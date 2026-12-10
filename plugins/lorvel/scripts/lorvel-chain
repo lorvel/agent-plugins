@@ -1,0 +1,63 @@
+#!/bin/sh
+# lorvel-chain — the plugin's PostToolUse hook (hooks/hooks.json) that, in a /lorvel:task-work run
+# the user started with --chain, tells Claude and the user that the chain goes on the moment a
+# subtask closes.
+#
+# --chain has a run start the next subtask itself, through a Skill call of its own, where phase 6
+# step 7 would hand the user its command. The flag is typed once, at the top of a run that can
+# outlast a compaction, and a rule a model has to remember across one is a rule it can forget:
+# told only in chat to hand over a summary, runs left it out every time they were measured, while
+# this plugin's hooks did what they were for every time. So when the main conversation's
+# log_progress closes a subtask, and the run that closed it carries --chain, this hook says so
+# under the call: to Claude, with the flags to pass on as they were typed; to the user, in one
+# line. It decides nothing step 7 does not: Claude still picks the next subtask, and stops where
+# it is blocked or none is left.
+#
+# Always exits 0, and prints nothing unless lorvel-chain.awk finds the call is such a close, by the
+# main conversation, and lorvel-chain-scan.awk then finds, in the session's transcript, that the
+# latest call to task-work before it carries --chain, names the task just closed, and has closed
+# or dropped no task since.
+
+set -f
+LC_ALL=C
+export LC_ALL
+here=$(cd "$(dirname "$0")" 2>/dev/null && pwd) || exit 0
+
+v=$(awk -f "$here/lorvel-json.awk" -f "$here/lorvel-chain.awk" 2>/dev/null) || exit 0
+nl='
+'
+case $v in
+  "chain$nl"*"$nl"*"$nl"*"$nl"*) rest=${v#"chain$nl"} ;;
+  *) exit 0 ;;
+esac
+t=${rest%%"$nl"*}
+rest=${rest#*"$nl"}
+id=${rest%%"$nl"*}
+rest=${rest#*"$nl"}
+ref=${rest%%"$nl"*}
+tid=${rest#*"$nl"}
+case $tid in *"$nl"*|'') exit 0 ;; esac
+case $ref in ''|*[!A-Z0-9-]*) exit 0 ;; esac
+[ -n "$t" ] && [ -f "$t" ] && [ -r "$t" ] || exit 0
+
+# A session that has never run task-work, or never with --chain: the flag as the user typed it or
+# a run passed it to the Skill tool, not the command's own text, which names it.
+grep -q -F \
+  -e '"content":"<command-message>lorvel:task-work</command-message>' \
+  -e '"text":"<command-message>lorvel:task-work</command-message>' \
+  -e '"skill":"lorvel:task-work"' \
+  -- "$t" 2>/dev/null || exit 0
+grep -q -E -e '<command-args>[^<]*--chain' -e '"args":"[^"]*--chain' -- "$t" 2>/dev/null || exit 0
+
+# Read up to the call's own line where the transcript has it, and to its end where it has not, as
+# lorvel-handover does: in an interactive terminal the call's line is written only after this hook
+# returns.
+flags=$(awk -v id="$id" -v ref="$ref" -v tid="$tid" \
+  -f "$here/lorvel-run.awk" -f "$here/lorvel-chain-scan.awk" -- "$t" 2>/dev/null) || exit 0
+case $flags in ''|*[!a-z\ -]*|*"$nl"*) exit 0 ;; esac
+case " $flags " in *" --chain "*) ;; *) exit 0 ;; esac
+
+user="Chain from $ref, checked by the lorvel plugin: $ref is closed, and this run was started with --chain, so it goes on to the next open subtask of its parent, unless that one is blocked or none is left."
+claude="Chain from $ref, checked by the lorvel plugin: $ref, a subtask, is closed, in a run of /lorvel:task-work started with --chain. Finish phase 6 as reference/shipping.md says. At step 7, the next open subtask, not blocked, is not handed over as a command: call the Skill tool with skill lorvel:task-work and args \\\"<its ref> $flags\\\" — these flags exactly, as typed for this run — as Chain in SKILL.md says. Blocked, or none left: the chain ends there, as step 7 says."
+printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"%s"}}\n' "$user" "$claude"
+exit 0

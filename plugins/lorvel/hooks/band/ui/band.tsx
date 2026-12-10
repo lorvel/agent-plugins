@@ -1,10 +1,12 @@
 // The band above the prompt: the top-level task on the first line, and the
 // subtask in progress on a line under it, with `+N more` when others are too.
 // No subtask in progress, no second line. The form the owner chose in LO-705
-// and approved on fake data in LO-706. In the desktop app a copy icon follows
-// each ref (LO-714), and a narrow line cuts its title first, then drops its
-// status label: the ref and the count or `+N more` stay whole.
-import type { Color, Elements, UiPressArgument } from 'claude-code'
+// and approved on fake data in LO-706. An arrow opens the second line, to say
+// it is a subtask of the task above (LO-716): a drawing in the desktop app, `↳`
+// in the terminal. In the desktop app a copy icon follows each ref (LO-714),
+// and a narrow line cuts its title first, then drops its status label: the ref
+// and the count or `+N more` stay whole.
+import type { Color, Elements, RenderNode, UiPressArgument } from 'claude-code'
 
 import type { CopyFlash, StatusCategory, TaskFields } from '../../../types'
 import type { Band } from './model'
@@ -46,15 +48,24 @@ function icon(stroke: string, shapes: string): string {
   )
 }
 
-/** Two overlapping squares, in a grey that reads on light and dark. */
+/** A grey that reads on light and dark. */
+const GREY = '#8a8a8a'
+
+/** Two overlapping squares. */
 export const COPY_ICON = icon(
-  '#8a8a8a',
+  GREY,
   '<rect x="9" y="9" width="12" height="12" rx="2"/>' +
     '<path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
 )
 
 /** A tick, in green, for a moment after a copy. */
 export const COPIED_ICON = icon('#3fa05f', '<path d="M4 12.5l5 5L20 6.5"/>')
+
+/** An arrow down from the task above, then right to the subtask: `↳` drawn. */
+export const BRANCH_ICON = icon(GREY, '<path d="M5 4v7a4 4 0 0 0 4 4h11"/><path d="M16 11l4 4-4 4"/>')
+
+/** The same arrow, where the surface draws no Svg. */
+export const BRANCH_MARK = '↳'
 
 export const STATUS_MARK: Record<StatusCategory, string> = {
   todo: '○',
@@ -70,7 +81,10 @@ export const STATUS_TONE: Record<StatusCategory, Color> = {
   dropped: 'inactive',
 }
 
-/** Cells the second line is indented by: under the ref, past the mark and its gap. */
+/**
+ * Cells before the second line's mark: the arrow and the gap after it, as wide
+ * as the first line's mark and its gap, so the mark sits under the ref.
+ */
 const INDENT = 2
 
 /**
@@ -111,8 +125,27 @@ export function bandView(el: El, band: Band, columns: number, copy: Copy | null)
 
   return (
     <Box flexDirection="column">
-      {taskLine(el, band.task, 0, count, columns, copy)}
-      {first !== undefined && taskLine(el, first, INDENT, more > 0 ? `+${more} more` : null, columns, copy)}
+      {taskLine(el, band.task, null, count, columns, copy)}
+      {first !== undefined && taskLine(el, first, branch(el, band.task.ref, copy), more > 0 ? `+${more} more` : null, columns, copy)}
+    </Box>
+  )
+}
+
+/**
+ * The arrow that opens the second line, saying it is a subtask of `parent`:
+ * drawn where the surface has `Svg` — the desktop app, the one surface with a
+ * `copy` — and `↳` elsewhere. It and its gap take the `INDENT` cells.
+ */
+function branch(el: El, parent: string, copy: Copy | null) {
+  const { Box, Text } = el
+
+  return (
+    <Box flexShrink={0}>
+      {copy === null ? (
+        <Text dimColor>{BRANCH_MARK}</Text>
+      ) : (
+        <copy.Svg source={BRANCH_ICON} alt={`Subtask of ${parent}`} width={ICON_WIDTH} height={ICON_HEIGHT} />
+      )}
     </Box>
   )
 }
@@ -138,18 +171,20 @@ export function fitsStatus(
 }
 
 /**
- * One task on one line: mark, ref as a link, title cut to fit, status, then
- * `tail`. The mark, the ref and `tail` never shrink: the title is cut first,
- * then the status label goes.
+ * One task on one line: `lead` when there is one, mark, ref as a link, title
+ * cut to fit, status, then `tail`. All but the title and the status never
+ * shrink: the title is cut first, then the status label goes.
  */
-function taskLine(el: El, task: TaskFields, indent: number, tail: string | null, columns: number, copy: Copy | null) {
+function taskLine(el: El, task: TaskFields, lead: RenderNode | null, tail: string | null, columns: number, copy: Copy | null) {
   const { Box, Link, Text } = el
   const tone = STATUS_TONE[task.status]
   const failure = failureOf(copy, task.ref)
   const beside = copy === null ? 0 : failure === null ? COPY_CELLS : 1 + failure.length
+  const indent = lead === null ? 0 : INDENT
 
   return (
-    <Box columnGap={1} paddingLeft={indent}>
+    <Box columnGap={1}>
+      {lead}
       <Box flexShrink={0}>
         <Text color={tone}>{STATUS_MARK[task.status]}</Text>
       </Box>

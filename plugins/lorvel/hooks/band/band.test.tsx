@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import { refIn } from './data'
-import { bandOf, COPIED_ICON, COPY_ICON, fitsStatus } from './ui'
+import { bandOf, BRANCH_ICON, BRANCH_MARK, COPIED_ICON, COPY_ICON, fitsStatus, STATUS_MARK } from './ui'
 
 // LO-707: the band on Lorvel's answers. A command puts a task on it, always
 // the top-level one; Claude's Lorvel calls name the server of a project's
@@ -238,8 +238,12 @@ type Drawn = { links: string[]; hrefs: string[]; texts: string[] }
 async function bandOn($: Engine, surface: (typeof SURFACES)[number], hasSurvey = false): Promise<Drawn | null> {
   const ui = await $.ui.mount({ ...BAND, surface, props: { ...BAND.props, hasSurvey } })
   const links = await ui.findAll({ type: 'Link' })
-  // The stub beneath draws `engine` wherever it is asked to: past the band's own lines.
-  const texts = (await ui.findAll({ type: 'Text' })).map(one => one.text).filter(one => one !== 'engine')
+  // The stub beneath draws `engine` wherever it is asked to: past the band's own
+  // lines. The terminal's arrow is left out, as the desktop app draws it: the
+  // arrow has tests of its own, surface by surface.
+  const texts = (await ui.findAll({ type: 'Text' }))
+    .map(one => one.text)
+    .filter(one => one !== 'engine' && one !== BRANCH_MARK)
   await ui.unmount()
   if (texts.length === 0) {
     return null
@@ -676,7 +680,7 @@ test('a dropped subtask counts in neither side, and all dropped shows no count',
 async function icons($: Engine, columns: number = BAND.props.bodyColumns) {
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, bodyColumns: columns } })
   const labels = (await ui.findAll({ type: 'Button' })).map(one => String(one.props.label))
-  const sources = (await ui.findAll({ type: 'Svg' })).map(one => String(one.props.source))
+  const sources = (await ui.findAll({ type: 'Svg' })).map(one => String(one.props.source)).filter(one => one !== BRANCH_ICON)
   const texts = (await ui.findAll({ type: 'Text' })).map(one => one.text)
   await ui.unmount()
 
@@ -815,4 +819,73 @@ test('the status label needs room for the line around it and a title of 16 cells
   expect(fitsStatus(task, 0, '2/4', 42, 2)).toBe(false)
   expect(fitsStatus(task, 2, null, 39, 0)).toBe(true)
   expect(fitsStatus(task, 2, null, 38, 0)).toBe(false)
+})
+
+// LO-716: an arrow opens the second line, to say it is a subtask of the task
+// above — a drawing in the desktop app, `↳` in the terminal — in the cells the
+// line was indented by.
+
+/** Every Text, and every Svg with what it says, of the band on `surface`. */
+async function drawn($: Engine, surface: (typeof SURFACES)[number]) {
+  const ui = await $.ui.mount({ ...BAND, surface })
+  const texts = await ui.findAll({ type: 'Text' })
+  const svgs = await ui.findAll({ type: 'Svg' })
+  await ui.unmount()
+
+  return {
+    texts: texts.map(one => one.text).filter(one => one !== 'engine'),
+    dim: texts.filter(one => one.props.dimColor === true).map(one => one.text),
+    svgs: svgs.map(one => ({ source: String(one.props.source), alt: String(one.props.alt) })),
+  }
+}
+
+test('the second line opens with an arrow: drawn in the desktop app, ↳ in the terminal', async ($, on) => {
+  const { clock } = engine(on, 'brainee', { stored: { 'server:LO': 'brainee' } })
+  await start($)
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+
+  const terminal = await drawn($, 'terminal')
+  expect(terminal.texts.filter(one => one === BRANCH_MARK)).toHaveLength(1)
+  const arrow = terminal.texts.indexOf(BRANCH_MARK)
+  // After the first line, whose count ends it, and right before the second line's mark.
+  expect(arrow).toBeGreaterThan(terminal.texts.indexOf('2/4'))
+  expect(terminal.texts[arrow + 1]).toBe(STATUS_MARK.in_progress)
+  expect(terminal.dim).toContain(BRANCH_MARK)
+  expect(terminal.svgs).toEqual([])
+
+  const desktop = await drawn($, 'desktop')
+  expect(desktop.texts).not.toContain(BRANCH_MARK)
+  expect(desktop.svgs.filter(one => one.source === BRANCH_ICON)).toEqual([{ source: BRANCH_ICON, alt: 'Subtask of LO-704' }])
+  // Line by line: the first line's copy icon, then the arrow, then the second line's.
+  expect(desktop.svgs.map(one => one.source)).toEqual([COPY_ICON, BRANCH_ICON, COPY_ICON])
+})
+
+test('no subtask in progress, no second line and no arrow', async ($, on) => {
+  const { clock, set } = engine(on, 'brainee', { stored: { 'server:LO': 'brainee' } })
+  set('LO-707', 'completed')
+  await start($)
+  await typed($, clock, 'lorvel:task-work', 'LO-704')
+
+  for (const surface of SURFACES) {
+    const shown = await drawn($, surface)
+    expect(shown.texts).toContain('3/4')
+    expect(shown.texts).not.toContain(BRANCH_MARK)
+    expect(shown.svgs.map(one => one.source)).not.toContain(BRANCH_ICON)
+  }
+})
+
+test('the arrow takes the indent: the second line keeps its status label down to the same width as before', async ($, on) => {
+  const { clock } = engine(on, 'brainee', { stored: { 'server:LO': 'brainee' } })
+  await start($)
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+
+  // The second line needs arrow and gap 2 + mark 2 + `LO-707` and gap 7 +
+  // title 16 + gap and label 12 = 39 cells; the first, with `2/4`, needs 41.
+  for (const [columns, labels] of [[39, 1], [38, 0]] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, bodyColumns: columns } })
+    const texts = (await ui.findAll({ type: 'Text' })).map(one => one.text)
+    await ui.unmount()
+    expect(texts).toContain(BRANCH_MARK)
+    expect(texts.filter(one => one === 'In Progress')).toHaveLength(labels)
+  }
 })

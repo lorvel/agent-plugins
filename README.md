@@ -127,15 +127,16 @@ of the session — always the top-level one: name a subtask and the band shows i
 
 ```text
 ◐ LA-12 Rework the sign-in flow                          In Progress 2/4
-  ◐ LA-15 Move the session cookie                        In Progress +1 more
+↳ ◐ LA-15 Move the session cookie                        In Progress +1 more
 ```
 
 - **The first line** is the task: its status mark, its ref as a link to the task in Lorvel,
   its title cut to fit, its status, and how many of its subtasks are done out of those that
   count. A dropped subtask counts on neither side; with none that counts, there is no count.
 - **The second line** is the first of its subtasks in progress, in the order the subtasks
-  are worked in, with `+N more` when others are in progress too. None in progress, no
-  second line.
+  are worked in, with `+N more` when others are in progress too. An arrow opens it, to say
+  it is a subtask of the task above: drawn in grey in the desktop app, a dimmed `↳` in the
+  terminal. None in progress, no second line.
 - **A copy icon**, in the desktop app, sits right after each ref. Pressing it copies the
   bare ref, such as `LA-12`; the icon turns into a tick for a moment, or, when nothing was
   copied, says why in its place. The terminal has no icon, as it cannot draw one.

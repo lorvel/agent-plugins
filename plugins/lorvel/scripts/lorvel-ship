@@ -1,0 +1,52 @@
+#!/bin/sh
+# lorvel-ship — the plugin's PostToolUse hook (hooks/hooks.json) on get_task, which tells the
+# person running /lorvel:task-work, and Claude, whether the task's Ship mode lets this run ship
+# without waiting at STOP-3.
+#
+# Ship mode is set on the webapp, task by task; get_task returns it. Left to the model, reading it
+# would be a rule in SKILL.md it can forget, and the model cannot tell a session someone reads as
+# it runs from claude -p, where nobody approves anything. So the plugin decides, in one place —
+# lorvel-ship-scan.awk — from the response and the session's transcript, and says so as a message
+# the user sees under the call and Claude reads after it. SKILL.md turns STOP-3 off by Ship mode
+# only on that message's words; lorvel-handover reads the same message, as the transcript keeps
+# it, to show the hand-over of such a run before it ships.
+#
+# Always exits 0, and prints nothing unless lorvel-ship.awk finds the call is one of the main
+# conversation's get_task calls answered with a task that has a Ship mode, and
+# lorvel-ship-scan.awk then finds, in the transcript, a run of /lorvel:task-work that has not
+# closed or dropped a task since, about this task. Saying nothing leaves STOP-3 on.
+
+set -f
+LC_ALL=C
+export LC_ALL
+here=$(cd "$(dirname "$0")" 2>/dev/null && pwd) || exit 0
+
+v=$(awk -f "$here/lorvel-json.awk" -f "$here/lorvel-ship.awk" 2>/dev/null) || exit 0
+nl='
+'
+case $v in
+  "task$nl"*"$nl"*"$nl"*"$nl"*"$nl"*) rest=${v#"task$nl"} ;;
+  *) exit 0 ;;
+esac
+t=${rest%%"$nl"*}
+rest=${rest#*"$nl"}
+ref=${rest%%"$nl"*}
+rest=${rest#*"$nl"}
+id=${rest%%"$nl"*}
+rest=${rest#*"$nl"}
+mode=${rest%%"$nl"*}
+held=${rest#*"$nl"}
+case $held in *"$nl"*|'') exit 0 ;; esac
+[ "$held" = - ] && held=
+[ -n "$t" ] && [ -f "$t" ] && [ -r "$t" ] || exit 0
+
+# A session that has never run task-work, as lorvel-handover and lorvel-fence tell one.
+grep -q -F \
+  -e '"content":"<command-message>lorvel:task-work</command-message>' \
+  -e '"text":"<command-message>lorvel:task-work</command-message>' \
+  -e '"skill":"lorvel:task-work"' \
+  -- "$t" 2>/dev/null || exit 0
+
+awk -v ref="$ref" -v id="$id" -v mode="$mode" -v held="$held" \
+  -f "$here/lorvel-run.awk" -f "$here/lorvel-ship-scan.awk" -- "$t" 2>/dev/null
+exit 0

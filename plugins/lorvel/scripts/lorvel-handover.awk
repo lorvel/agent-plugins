@@ -1,19 +1,20 @@
-# Reads the JSON a PostToolUse hook gets on standard input and prints four lines when the call it
+# Reads the JSON a PostToolUse hook gets on standard input and prints five lines when the call it
 # reports is one of the main conversation's log_progress calls that move a task to a def of its
 # own — the move /lorvel:task-work makes at phase 5, to its def for work done, not yet live — with
-# a note: the word "show", the session's transcript path, the id of the call, then the message to
-# show the user, as a JSON string's text on one line. Prints nothing otherwise.
+# a note: the word "show", the session's transcript path, the id of the call, the def, then the
+# message to show the user under the line lorvel-handover puts over it, as a JSON string's text on
+# one line. Prints nothing otherwise.
 # lorvel-handover is the only thing that runs it, after lorvel-json.awk, with LC_ALL=C.
 #
 # The message is that note, which reference/building.md tells Claude to write as its hand-over,
-# under a line saying where it comes from, and over the task's link. In the note, a link written
+# over the task's link. In the note, a link written
 # lorvel://ku/… or lorvel://task/…, as Lorvel stores them, becomes the webapp link it stands for,
 # built from the task's own link in the call's response: in chat, lorvel:// leads nowhere. With no
 # such link in the response, nothing is shown: the call may have failed. A note longer than `most` bytes is cut
 # at a line break, with a line saying so.
 #
-# Whether this run is one of /lorvel:task-work with --auto is for lorvel-handover-scan.awk to tell
-# from the transcript.
+# Whether this run is one of /lorvel:task-work that ships without waiting — by --auto, or by Ship
+# mode — is for lorvel-handover-scan.awk to tell from the transcript.
 #
 # A subagent's call carries an agent_id; the main conversation's does not. Any agent_id, even an
 # empty one, prints nothing. A move by category, or to in_progress, completed or dropped, is not
@@ -44,10 +45,11 @@ END {
   print "show"
   print t
   print id
+  print slug
   print json_text(message())
 }
 
-function message(   m, i, head) {
+function message(   m, i) {
   m = note
   if (length(m) > most) {
     m = substr(m, 1, most)
@@ -59,8 +61,7 @@ function message(   m, i, head) {
     m = m "\n… (cut here: the whole note is in the task's log)"
   }
   m = links(m)
-  head = "Hand-over from /lorvel:task-work --auto, as logged when the task moved to " slug " (shown by the lorvel plugin):"
-  return head "\n\n" m (url != "" ? "\n\nTask: " url : "")
+  return m (url != "" ? "\n\nTask: " url : "")
 }
 
 # A unit's link by its uuid, and a task's by its uuid or its ref, which the webapp also opens; any

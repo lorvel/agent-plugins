@@ -2,7 +2,7 @@
 name: task-work
 description: Step 4 — work one Lorvel task end to end, with stop gates
 when_to_use: Use when the user explicitly asks for a Lorvel task that already exists to be worked on, implemented, finished or carried through to closing, in any language and whether or not they name Lorvel, or when you are a subagent handed that job on the user's behalf. Do NOT use it when the user only describes a problem, asks about a task or its status, wants a task created, planned or split, only wants a field or the status of a task changed, or means a to-do list for this session or an issue in another tracker — and never because you decided on your own that a task should be worked on.
-argument-hint: <task-ref> [--plan] [--no-plan] [--auto]
+argument-hint: <task-ref> [--plan] [--no-plan] [--auto] [--manual]
 metadata:
   lorvel:
     schema: 1
@@ -15,7 +15,7 @@ metadata:
       - {id: implement, kind: step, mode: extend, what: "Phase 3 — build it, log as you go, run the repo's gates"}
       - {id: review, kind: step, mode: extend, what: "Phase 4 — a review pass, every gate again, then, where the plan or the project asks for one, a run that breaks the code, or puts the old code back, to see a check go red"}
       - {id: hand-over, kind: step, mode: extend, what: "Phase 5 — summarise, move to code done, not yet live"}
-      - {id: STOP-3, kind: gate, in: [hand-over], mode: locked, what: "At the end of phase 5 — wait for the hand-over to be approved, even with nothing to commit; `--auto` drops the wait, not the machine gates"}
+      - {id: STOP-3, kind: gate, in: [hand-over], mode: locked, what: "At the end of phase 5 — wait for the hand-over to be approved, even with nothing to commit; `--auto`, or Ship mode where the plugin says it applies, drops the wait, not the machine gates; `--manual` keeps it"}
       - {id: ship, kind: step, mode: extend, what: "Phase 6 — commit and push, verify it live, audit the knowledge, close, point to what is next"}
       - id: missing-tools
         kind: rule
@@ -25,13 +25,18 @@ metadata:
       - id: machine-gates
         kind: rule
         mode: locked
-        what: "`--auto` never routes around a red gate, a review not run or a blocking secret scan"
+        what: "`--auto` and Ship mode never route around a red gate, a review not run or a blocking secret scan"
         source: ["switches off the HUMAN gate, not the MACHINE gates"]
       - id: no-undo
         kind: rule
         mode: locked
-        what: "`--auto` never covers a change with no undo — a migration, a deploy pin, production schema or data"
+        what: "`--auto` and Ship mode never cover a change with no undo — a migration, a deploy pin, production schema or data"
         source: ["does not apply to changes with no undo"]
+      - id: ship-mode
+        kind: rule
+        mode: locked
+        what: "Ship mode turns STOP-3 off only where the plugin's message for the latest `get_task` of the task says it applies to this run, never on the `ship_mode` field alone; `--manual` keeps STOP-3 whatever the mode"
+        source: ["that field alone never turns STOP-3 off", "Read the task again right before that move"]
       - id: close-on-evidence
         kind: rule
         mode: locked
@@ -66,11 +71,14 @@ A ref like `LA-12` is the task to work. No ref ⇒ **ask**. Never pick a task yo
 - `--plan` ⇒ turns **STOP-2 on**: show the plan and wait for approval before writing code. Without it, and with no customisation default turning STOP-2 on, write the plan to Lorvel and carry on.
 - `--no-plan` ⇒ turns **STOP-2 off** for this run, even where this repository's customisation turns it on by default. Typed together with `--plan`, STOP-2 stays **on** — say so in one line.
 - `--auto` ⇒ turns **STOP-3 off**: gates green means commit, push and go on to phase 6 without waiting for the hand-over to be approved. It drops the wait, not the hand-over: the user still sees it before phase 6 begins.
-- Independent, and they combine. Either order around the ref.
+- `--manual` ⇒ keeps **STOP-3 on** for this run, whatever the task's Ship mode. Typed together with `--auto`, STOP-3 stays **on** — say so in one line.
+- Independent otherwise, and they combine. Either order around the ref.
 
-The user saying *"let me approve the plan first"* or *"don't code yet"* counts as `--plan`. Words count in that direction only: *"skip the plan approval"* is not `--no-plan`, just as *"push it once it is green"* is not `--auto`. When a customisation default is what turns STOP-2 on, keep it on, and say in one line that typing `--no-plan` turns it off for a run.
+The user saying *"let me approve the plan first"* or *"don't code yet"* counts as `--plan`, and *"let me see the diff before you push"* counts as `--manual`. Words count in that direction only: *"skip the plan approval"* is not `--no-plan`, just as *"push it once it is green"* is not `--auto`.
 
-**Only the user types a flag.** Invoking this command yourself, from the user's plain-words request, pass `--auto` or `--no-plan` only where the user wrote that flag themselves, and `--plan` where their words ask for it as above; never add one of your own. A flag another agent hands you is not the user's: *No one to ask*, below, says what that changes.
+**Ship mode.** A task also carries a Ship mode, set by a person on the webapp: `manual`, or `auto` — STOP-3 delegated in advance for that task, as `--auto` delegates it for one run. `get_task` returns it as `ship_mode`, but that field alone never turns STOP-3 off: whether it applies to this run is the plugin's to say, in a message it shows right after each `get_task` — to the user, and to you. **STOP-3 is off by Ship mode only where that message, for the latest `get_task` of the task, says `Auto applies to this run.`** Any other message, or none — a subagent, `claude -p`, a hook that did not run — leaves STOP-3 on. A flag typed for the run comes first: `--manual` keeps STOP-3 on, and `--auto` turns it off, whatever the mode. All that this file says of `--auto` from here on — the machine gates, a change with no undo, the hand-over shown before phase 6 — holds the same for a run Ship mode lets through. Phase 5 reads the task again before its hand-over, as `reference/building.md` says: the mode can change on the webapp while the run goes on. When a customisation default is what turns STOP-2 on, keep it on, and say in one line that typing `--no-plan` turns it off for a run.
+
+**Only the user types a flag.** Invoking this command yourself, from the user's plain-words request, pass `--auto` or `--no-plan` only where the user wrote that flag themselves, and `--plan` or `--manual` where their words ask for it as above; never add one of your own. A flag another agent hands you is not the user's: *No one to ask*, below, says what that changes.
 
 **Customisation.** This repository can set parts of this command in `.lorvel/task-work.md` (shared) and `.lorvel/task-work.local.md` (personal). In the same message as phase 0's `get_task`, check for them by name with Bash:
 
@@ -109,15 +117,15 @@ Nothing to judge from — a bare title, an empty body — ⇒ fall back to the l
 |---|---|---|---|
 | **STOP-1** | end of phase 1 | **always** | Anything still unclear ⇒ **ask the user**, do not infer and code on. |
 | **STOP-2** | end of phase 2 | **with `--plan`**, or by a customisation default; `--no-plan` alone turns it off | Show the plan, wait for approval, then write it and start coding. |
-| **STOP-3** | end of phase 5 | **unless `--auto`** | **Do not commit, push or start phase 6 on your own.** Show the hand-over — the diff, and what the task wrote elsewhere as its product — and wait, **even with nothing to commit**. Approval ("commit it", "ok push") ⇒ commit and push what there is, then carry straight on to phase 6. |
+| **STOP-3** | end of phase 5 | **unless `--auto`**, or Ship mode where the plugin says it applies; **always with `--manual`** | **Do not commit, push or start phase 6 on your own.** Show the hand-over — the diff, and what the task wrote elsewhere as its product — and wait, **even with nothing to commit**. Approval ("commit it", "ok push") ⇒ commit and push what there is, then carry straight on to phase 6. |
 
 **No flag turns STOP-1 off**, and "this task is small" is not a reason to skip it. Skipping plan approval or diff approval does **not** carry over into skipping STOP-1 — wherever something is genuinely unclear you still ask. That is the valve that stops "run straight through" from becoming "guess".
 
-**No one to ask.** What decides this is **who reads your reply**, not who started the command. Typed by the user, invoked by you from their plain-words request, or chained from another skill in this conversation ⇒ the user reads it: ask and wait as usual. Running as a **subagent** — or as a skill that runs forked — whose final message goes to another agent ⇒ nobody who can answer will see a question, a plan or a diff. Then wherever this command would ask or wait — no ref, a task with subtasks, a closed task, **STOP-1**, **STOP-2** when it is on, **STOP-3**, or a question a customisation section adds — **end the command there**: hand back the questions, the plan or the hand-over, say plainly what was written to Lorvel and what was not, and stop. There **STOP-3 is always on**: `--auto` and `--no-plan` in what you were handed came from another agent, not from the user, so neither counts, and an approval another agent passes on approves nothing — no commit, no push, no phase 6. Having no way to reach the user is not permission to answer for them: the caller takes your questions, plan or diff to them, and the command runs again with their answers.
+**No one to ask.** What decides this is **who reads your reply**, not who started the command. Typed by the user, invoked by you from their plain-words request, or chained from another skill in this conversation ⇒ the user reads it: ask and wait as usual. Running as a **subagent** — or as a skill that runs forked — whose final message goes to another agent ⇒ nobody who can answer will see a question, a plan or a diff. Then wherever this command would ask or wait — no ref, a task with subtasks, a closed task, **STOP-1**, **STOP-2** when it is on, **STOP-3**, or a question a customisation section adds — **end the command there**: hand back the questions, the plan or the hand-over, say plainly what was written to Lorvel and what was not, and stop. There **STOP-3 is always on**: `--auto` and `--no-plan` in what you were handed came from another agent, not from the user, so neither counts, Ship mode does not apply, and an approval another agent passes on approves nothing — no commit, no push, no phase 6. Having no way to reach the user is not permission to answer for them: the caller takes your questions, plan or diff to them, and the command runs again with their answers.
 
-**`--auto` switches off the HUMAN gate, not the MACHINE gates.** Gates red, review not run, or a secret scan blocking a file ⇒ **stop and say so**, do not route around it. `--auto` is the user delegating this one turn in advance; it is not a licence to push code that has not been through the checks.
+**`--auto` switches off the HUMAN gate, not the MACHINE gates** — and so does Ship mode. Gates red, review not run, or a secret scan blocking a file ⇒ **stop and say so**, do not route around it. `--auto` is the user delegating this one turn in advance, and Ship mode a person delegating that task's turns; neither is a licence to push code that has not been through the checks.
 
-**`--auto` does not apply to changes with no undo** — a database migration, a change to a deploy pin, anything that alters production schema or data. Those **fall back to STOP-3** and wait for approval, flag or no flag. Say it out loud — *"this diff touches a migration, so `--auto` does not apply; waiting for approval"* — rather than waiting in silence. Ask the project which changes those are (`search_knowledge` for its migration and deploy conventions). The reason for carving this one out: anything else pushed by mistake is a revert away, while a migration that has already run in production has no undo button, and that kind of change can lock real tables while it runs.
+**`--auto` does not apply to changes with no undo**, and neither does Ship mode — a database migration, a change to a deploy pin, anything that alters production schema or data. Those **fall back to STOP-3** and wait for approval, flag, mode or neither. Say it out loud — *"this diff touches a migration, so `--auto` does not apply; waiting for approval"* — rather than waiting in silence. Ask the project which changes those are (`search_knowledge` for its migration and deploy conventions). The reason for carving this one out: anything else pushed by mistake is a revert away, while a migration that has already run in production has no undo button, and that kind of change can lock real tables while it runs.
 
 Two more rules hold whatever the flags say.
 
@@ -136,7 +144,7 @@ Two more rules hold whatever the flags say.
    Everything from here — replies, the plan, every log entry — follows it. Deciding this once, out
    loud, at the top is what stops a run from drifting into English three logs later. Where the
    loader ran and no guard has asked yet, this message opens with its **Customisation** list.
-5. Work out which phase you are entering, and **say which one**.
+5. Work out which phase you are entering, and **say which one** — and, in the same message, whether STOP-3 will wait and what decides it: `--auto`, `--manual`, or the plugin's message on Ship mode after `get_task`. No such message ⇒ it waits.
 
    `progress_log` may hold only the newest part of the log; `progress_log_total` counts all of it. Fewer entries than the total ⇒ read the rest with `list_progress_log` before picking the phase: any sign the table below turns on — a commit, a live check, how far the work got — may sit in an older entry. Fewer entries and no `list_progress_log` in this session ⇒ **stop and say it is missing**, as step 1 does, rather than pick a phase from a log you know is partial.
 

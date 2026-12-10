@@ -135,7 +135,7 @@ is "show: exit 0" [ "$rc" = 0 ]
 is "show: opens with the steps" [ "$first" = "Steps and gates of task-work, in the order they run, and the sections each takes:" ]
 is "show: ends with what applies now" [ "$last" = "$N" ]
 is "show: one line per step and gate" [ "$(printf '%s\n' "$got" | awk '/^Rules of/ { exit } /^- / { n++ } END { print n + 0 }')" = 10 ]
-is "show: one line per rule" [ "$(printf '%s\n' "$got" | awk '/^What the modes mean/ { exit } r && /^- / { n++ } /^Rules of/ { r = 1 } END { print n + 0 }')" = 8 ]
+is "show: one line per rule" [ "$(printf '%s\n' "$got" | awk '/^What the modes mean/ { exit } r && /^- / { n++ } /^Rules of/ { r = 1 } END { print n + 0 }')" = 9 ]
 # Read another way than the script reads it: every bullet of the section, and its last paragraph.
 modes=$(sed -n '/^## Modes$/,/^## Changing/p' "$root/plugins/lorvel/ids.md" | grep -e '^- `' -e '^Text counts as what it does')
 is "show: the modes are quoted from ids.md" [ "$(printf '%s\n' "$got" | awk '/^What the modes mean/ { m = 1; next } /^Where a section runs/ { m = 0 } m')" = "$modes" ]

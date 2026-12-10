@@ -3,16 +3,18 @@
 // Lorvel server through the session's own connection, and writes nothing to
 // it; in the desktop app, a copy icon puts a ref on the clipboard.
 //
-// Only a command puts a task on the band: /lorvel:task-work, /lorvel:task-plan
-// or /lorvel:task-split with a ref, typed or run by Claude through the Skill
-// tool. Claude's other Lorvel calls never move it. They name the server a
-// project's tasks live on, and a write to the task on the band, or to one of
-// its subtasks, has it read again; so does the end of each turn.
+// Only a command puts a task on the band, typed or run by Claude through the
+// Skill tool: /lorvel:task-work, /lorvel:task-plan or /lorvel:task-split with a
+// ref, or /lorvel:task-create with the task it creates, when the band has none
+// or the one on it has closed. Claude's other Lorvel calls never move it. They
+// name the server a project's tasks live on, and a write to the task on the
+// band, or to one of its subtasks, has it read again; so does the end of each
+// turn.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderSurface, ToolCallResult } from 'claude-code'
 
 import type { BandPhase, BandState, CopyFlash } from '../../types'
-import { COMMANDS, LORVEL_CALL, callOf, isWrite, keyOf, laterRefsIn, namedIn, readTop, refIn, storeKey, touches } from './data'
+import { COMMANDS, CREATE, LORVEL_CALL, callOf, isClosed, isWrite, keyOf, laterRefsIn, namedIn, readTop, refIn, storeKey, touches } from './data'
 import { bandFrom, bandView } from './ui'
 import type { Copy } from './ui'
 
@@ -20,6 +22,12 @@ const band = atom({ plugin: 'lorvel', key: 'band' } as const, null as BandState 
 
 /** The copy icon's last answer, while the band shows it. */
 const copied = atom({ plugin: 'lorvel', key: 'copied' } as const, null as CopyFlash | null)
+
+/**
+ * Whether a run of /lorvel:task-create waits for the task it creates. Kept in
+ * `$.state`, so a reload during the run does not forget it.
+ */
+const creating = atom({ plugin: 'lorvel', key: 'creating' } as const, false as boolean)
 
 /** How long the tick shows after a copy, and the reason after one that failed. */
 const COPIED_MS = 1_500
@@ -98,10 +106,12 @@ async function load($: EngineInterface, ref: string, server: string) {
 /**
  * A command named `ref`: it goes on the band. A ref that is the task already on
  * the band, or one of its subtasks, keeps that task drawn while it is read again.
+ * `known` is a server the caller has just seen answer for that project, should
+ * the store not hold one.
  */
-async function pin($: EngineInterface, ref: string) {
+async function pin($: EngineInterface, ref: string, known: string | null = null) {
   const key = keyOf(ref)
-  const server = await serverFor($, key)
+  const server = (await serverFor($, key)) ?? known
   const now = await read($, band)
   const top = now?.top != null && touches(now.top, [ref]) ? now.top : null
   const phase: BandPhase = top !== null ? 'ready' : server === null ? 'waiting' : 'reading'
@@ -132,8 +142,19 @@ async function refNamed($: EngineInterface, args: string): Promise<string | null
   return null
 }
 
-/** A command ran with `args`: the task they name goes on the band; none named, the band stays. */
-async function commandRan($: EngineInterface, args: string) {
+/**
+ * One of the band's commands ran with `args`. /lorvel:task-create waits for the
+ * task it creates: its arguments describe the work, and a ref-shaped word in
+ * them is not its task. Any other ends that wait, and the task its arguments
+ * name goes on the band; none named, the band stays.
+ */
+async function commandRan($: EngineInterface, command: string, args: string) {
+  if (command === CREATE) {
+    await update($, creating, () => true)
+
+    return
+  }
+  await update($, creating, () => false)
   const ref = await refNamed($, args)
   if (ref !== null) {
     await pin($, ref)
@@ -141,10 +162,38 @@ async function commandRan($: EngineInterface, args: string) {
 }
 
 /**
+ * Claude's create_task in the main conversation answered from `server` with
+ * the task `ref`. A run of /lorvel:task-create waiting for it stops waiting,
+ * and puts it on the band when the band has no task, or the one it read has
+ * closed. A task not read yet may be open: it keeps its place. Says whether it
+ * put it there.
+ */
+async function created($: EngineInterface, server: string, ref: string): Promise<boolean> {
+  // Only one call ends the wait, should two answer together.
+  let isWaited = false
+  await update($, creating, isWaiting => {
+    isWaited = isWaiting
+
+    return false
+  })
+  if (!isWaited) {
+    return false
+  }
+  const now = await read($, band)
+  if (now !== null && (now.top === null || !isClosed(now.top))) {
+    return false
+  }
+  await pin($, ref, server)
+
+  return true
+}
+
+/**
  * One of Claude's Lorvel calls answered. Its answer names the server of its
- * task's project. A band still waiting for that server, or that could not read
- * its task, reads it now; a write to the task on the band, or to one of its
- * subtasks, has it read again.
+ * task's project. A create_task in the main conversation may be the task a
+ * run of /lorvel:task-create waits for. A band still waiting for that server,
+ * or that could not read its task, reads it now; a write to the task on the
+ * band, or to one of its subtasks, has it read again.
  */
 async function notice($: EngineInterface, input: Record<string, unknown>, result: ToolCallResult) {
   const call = callOf(String(input.tool))
@@ -154,6 +203,11 @@ async function notice($: EngineInterface, input: Record<string, unknown>, result
   const named = namedIn(call.tool, result.text)
   if (named !== null) {
     await learn($, keyOf(named.ref), call.server)
+    // The task it put on the band has just been read: nothing more to do.
+    const isPinned = call.tool === 'create_task' && input.agentId === undefined && (await created($, call.server, named.ref))
+    if (isPinned) {
+      return
+    }
   }
   const now = await read($, band)
   if (now === null) {
@@ -226,14 +280,14 @@ export const register: Register = on => {
   // it starts run on without holding up the command, the call or the turn.
   for (const command of COMMANDS) {
     on('command.run', { command }, async ($, e, next) => {
-      void commandRan($, e.args).catch(() => undefined)
+      void commandRan($, command, e.args).catch(() => undefined)
 
       return next(e)
     }).catch(($, e, next) => next(e))
 
     on('tool.call', { tool: 'Skill', skill: command }, async ($, e, next) => {
       if (next.origin.plugin === 'engine' && e.agentId === undefined) {
-        void commandRan($, e.args ?? '').catch(() => undefined)
+        void commandRan($, command, e.args ?? '').catch(() => undefined)
       }
 
       return next(e)

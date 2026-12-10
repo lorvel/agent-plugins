@@ -1,6 +1,7 @@
 // The values the lorvel plugin keeps in `$.state`, and the task shapes they
 // hold. The band above the prompt (hooks/band/) is the one module that keeps any:
-// the task on it, and the answer of its copy icon while that shows.
+// the task on it, the answer of its copy icon while that shows, and whether a
+// run of /lorvel:task-create waits for the task it creates.
 
 export type StatusCategory = 'todo' | 'in_progress' | 'completed' | 'dropped'
 
@@ -48,6 +49,12 @@ declare module 'claude-code' {
       band: BandState | null
       /** The copy icon's answer while it shows, or null. */
       copied: CopyFlash | null
+      /**
+       * Whether a run of /lorvel:task-create waits for the task it creates:
+       * until Claude's next create_task in the main conversation, or until
+       * another of the band's commands runs.
+       */
+      creating: boolean
     }
   }
 }

@@ -1,10 +1,23 @@
 // Which calls the band follows, and what it reads from them: the task a command
 // names, the Lorvel server a project's tasks live on, and whether a write
 // touched the task on the band.
-import type { TopTask } from '../../../types'
+import type { StatusCategory, TaskFields, TopTask } from '../../../types'
 
-/** The commands that put a task on the band: typed, or run by Claude through the Skill tool. */
-export const COMMANDS = ['lorvel:task-work', 'lorvel:task-plan', 'lorvel:task-split'] as const
+/** The command whose task is the one it creates: its arguments describe the work, and name no task. */
+export const CREATE = 'lorvel:task-create'
+
+/**
+ * The commands that put a task on the band: typed, or run by Claude through
+ * the Skill tool. The others name theirs by its ref.
+ */
+export const COMMANDS = ['lorvel:task-work', 'lorvel:task-plan', 'lorvel:task-split', CREATE] as const
+
+const CLOSED: readonly StatusCategory[] = ['completed', 'dropped']
+
+/** Whether a task is done with: completed or dropped. */
+export function isClosed(task: TaskFields): boolean {
+  return CLOSED.includes(task.status)
+}
 
 /** Claude's Lorvel calls the band listens to, by the tool's full name. */
 export const LORVEL_CALL = /^mcp__(.+)__(get_task|update_task|log_progress|create_task|reorder_subtasks)$/

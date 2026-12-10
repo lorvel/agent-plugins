@@ -109,9 +109,9 @@ hardcodes a project's facts drifts away from them the moment they change.
 
 ## The band above the prompt
 
-Once `/lorvel:task-work`, `/lorvel:task-plan` or `/lorvel:task-split` has named a task, a
-band above the prompt shows that task for the rest of the session — always the top-level
-one: name a subtask and the band shows its parent.
+Once `/lorvel:task-work`, `/lorvel:task-plan` or `/lorvel:task-split` has named a task, or
+`/lorvel:task-create` has created one, a band above the prompt shows that task for the rest
+of the session — always the top-level one: name a subtask and the band shows its parent.
 
 ```text
 ◐ LA-12 Rework the sign-in flow                          In Progress 2/4
@@ -131,11 +131,15 @@ one: name a subtask and the band shows its parent.
   title is cut to fit, ending in `…`, and once fewer than 16 cells would be left for it, the
   status label goes.
 
-**What moves it.** Only those three commands put a task on the band: typed by you, or run
+**What moves it.** Only those four commands put a task on the band: typed by you, or run
 by Claude through the Skill tool in the main conversation — a subagent running one does
-not. The task is the first word after the command that is not a flag; a word further along
-that only looks like a ref, such as `ISO-8601`, counts only for a project the band has
-already read from. A command with no ref leaves the band as it is, and Claude's other Lorvel calls never
+not. For the first three, the task is the first word after the command that is not a flag;
+a word further along that only looks like a ref, such as `ISO-8601`, counts only for a
+project the band has already read from, and a command with no ref leaves the band as it is.
+`/lorvel:task-create` takes the task it creates — the next one Claude creates in the main
+conversation, even in a later turn, until another of those commands runs — and only
+when the band has no task or the one on it is completed or dropped: an open task, or one
+the band has not read yet, keeps its place. Claude's other Lorvel calls never
 change which task it shows. A write — `update_task`, `log_progress`, `create_task`,
 `reorder_subtasks` — on the task on the band or on one of its subtasks has it read again,
 whoever made the call; so does the end of each turn of the main conversation, which is how

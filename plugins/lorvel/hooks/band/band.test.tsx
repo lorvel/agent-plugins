@@ -65,9 +65,9 @@ function world(): Map<string, Json> {
  * `stored`: what the plugin's store holds at the start. `isFailing`: whether
  * the server refuses the band's reads now. `delays`: how late, in ms, the
  * band's reads answer, one per read in order; each answers what the server held
- * when it was asked.
+ * when it was asked. `isStoreBroken`: whether the store refuses every write.
  */
-type EngineOptions = { stored?: Record<string, string>; isFailing?: () => boolean; delays?: number[] }
+type EngineOptions = { stored?: Record<string, string>; isFailing?: () => boolean; delays?: number[]; isStoreBroken?: boolean }
 
 /**
  * Stands for the engine beneath the plugin and for two Lorvel servers: `server`
@@ -97,6 +97,9 @@ function engine(on: On, server: string, options: EngineOptions = {}) {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('store.get', (_, e) => ({ value: store.get(e.key) }))
   on('store.set', (_, e) => {
+    if (options.isStoreBroken) {
+      throw new Error('The store is read-only')
+    }
     store.set(e.key, e.value)
 
     return { value: undefined }
@@ -126,11 +129,15 @@ function engine(on: On, server: string, options: EngineOptions = {}) {
     return { value }
   })
   // Claude's Lorvel calls, as their servers answer them: a log_progress with a
-  // status moves the task, create_task adds a subtask.
+  // status moves the task, create_task adds a task, or refuses one with no title
+  // as it would on an expired token.
   on('tool.call', { tool: /^mcp__/ }, (_, e) => {
     const [, name = '', tool = ''] = e.tool.split('__')
     const args = e as unknown as Json
     if (tool === 'create_task') {
+      if (typeof args.title !== 'string') {
+        return { result: { content: [{ type: 'text', text: 'The token has expired' }], isError: true }, text: 'The token has expired', isError: true }
+      }
       const parent = find(name, String(args.parent_id))
       const made = { ...row('LO-709', String(args.title), 'todo', null), parent_id: parent?.id ?? null }
       tasks.set('LO-709', made)
@@ -182,6 +189,13 @@ async function start($: Engine) {
 /** `/<command> <args>` as the person types it. */
 async function typed($: Engine, clock: { settle: () => Promise<void> }, command: string, args: string) {
   await $.command.run({ command, args, ...TYPED })
+  await clock.settle()
+}
+
+/** A command Claude runs through the Skill tool: in the main conversation unless an agent id is given. */
+async function claudeRuns($: Engine, clock: { settle: () => Promise<void> }, skill: string, args: string, agentId?: string) {
+  const input = { tool: 'Skill', skill, args, ...(agentId ? { agentId } : {}) }
+  await $.tool.call(input as Parameters<Engine['tool']['call']>[0])
   await clock.settle()
 }
 
@@ -459,6 +473,162 @@ for (const server of SERVERS) {
     const named = await band($)
     expect(named?.links).toEqual(['LO-12'])
     expect(reads).toEqual([{ server, tool: 'get_task', args: { task_id: 'LO-12' } }])
+  })
+
+  // LO-715: /lorvel:task-create puts the task it creates on the band, when the
+  // band has none or the one on it has closed. The stand-in server names every
+  // task created LO-709.
+
+  test(`[${server}] /lorvel:task-create puts the task it creates on an empty band, not a ref its description mentions`, async ($, on) => {
+    const { reads, clock } = engine(on, server, { stored: known })
+    await start($)
+
+    await typed($, clock, 'lorvel:task-create', 'a copy icon beside LO-12 on the band')
+    const waiting = await band($)
+    expect(waiting).toBeNull()
+    expect(reads).toEqual([])
+
+    await claudeCalls($, clock, server, 'create_task', { title: 'A copy icon beside the ref', body: '' })
+
+    const made = await band($)
+    expect(made?.links).toEqual(['LO-709'])
+    expect(made?.texts).toContain('To Do')
+    expect(reads).toEqual([{ server, tool: 'get_task', args: { task_id: 'LO-709' } }])
+  })
+
+  test(`[${server}] Claude running /lorvel:task-create counts in the main conversation, not in a subagent`, async ($, on) => {
+    const { clock } = engine(on, server, { stored: known })
+    await start($)
+
+    await claudeRuns($, clock, 'lorvel:task-create', 'a copy icon', 'a1')
+    await claudeCalls($, clock, server, 'create_task', { title: 'A copy icon', body: '' })
+    const none = await band($)
+    expect(none).toBeNull()
+
+    await claudeRuns($, clock, 'lorvel:task-create', 'a copy icon')
+    await claudeCalls($, clock, server, 'create_task', { title: 'A copy icon', body: '' })
+    const made = await band($)
+    expect(made?.links).toEqual(['LO-709'])
+  })
+
+  test(`[${server}] a subagent's create_task leaves the wait to the main conversation's`, async ($, on) => {
+    const { clock } = engine(on, server, { stored: known })
+    await start($)
+    await typed($, clock, 'lorvel:task-create', 'a copy icon')
+
+    await claudeCalls($, clock, server, 'create_task', { title: 'Something else', body: '' }, 'a1')
+    const none = await band($)
+    expect(none).toBeNull()
+
+    await claudeCalls($, clock, server, 'create_task', { title: 'A copy icon', body: '' })
+    const made = await band($)
+    expect(made?.links).toEqual(['LO-709'])
+  })
+
+  test(`[${server}] the created task takes the place of a task that has closed, and leaves an open one where it is`, async ($, on) => {
+    const { clock } = engine(on, server, { stored: known })
+    await start($)
+    await typed($, clock, 'lorvel:task-plan', 'LO-12')
+    await claudeCalls($, clock, server, 'log_progress', { task_id: 'LO-12', note: 'Done', status_slug: 'completed' })
+
+    await typed($, clock, 'lorvel:task-create', 'a copy icon')
+    await claudeCalls($, clock, server, 'create_task', { title: 'A copy icon', body: '' })
+    const replaced = await band($)
+    expect(replaced?.links).toEqual(['LO-709'])
+
+    await typed($, clock, 'lorvel:task-work', 'LO-707')
+    await typed($, clock, 'lorvel:task-create', 'a side task')
+    await claudeCalls($, clock, server, 'create_task', { title: 'A side task', body: '' })
+    const kept = await band($)
+    expect(kept?.links).toEqual(LO_704)
+  })
+
+  test(`[${server}] a create_task outside a run of /lorvel:task-create leaves the band as it was`, async ($, on) => {
+    const { clock } = engine(on, server, { stored: known })
+    await start($)
+
+    await claudeCalls($, clock, server, 'create_task', { title: 'A copy icon', body: '' })
+    const none = await band($)
+    expect(none).toBeNull()
+
+    await typed($, clock, 'lorvel:task-plan', 'LO-12')
+    await claudeCalls($, clock, server, 'log_progress', { task_id: 'LO-12', note: 'Done', status_slug: 'completed' })
+    await claudeCalls($, clock, server, 'create_task', { title: 'A copy icon', body: '' })
+    const kept = await band($)
+    expect(kept?.links).toEqual(['LO-12'])
+  })
+
+  test(`[${server}] a run that has created nothing by the end of its turn still counts the task it creates later`, async ($, on) => {
+    const { clock } = engine(on, server, { stored: known })
+    await start($)
+    await typed($, clock, 'lorvel:task-create', 'a copy icon')
+
+    await turnEnds($, clock)
+    const none = await band($)
+    expect(none).toBeNull()
+
+    await claudeCalls($, clock, server, 'create_task', { title: 'A copy icon', body: '' })
+    const made = await band($)
+    expect(made?.links).toEqual(['LO-709'])
+  })
+
+  test(`[${server}] another of the band's commands ends the wait, with a ref or without one`, async ($, on) => {
+    const { clock } = engine(on, server, { stored: known })
+    await start($)
+
+    await typed($, clock, 'lorvel:task-create', 'a copy icon')
+    await typed($, clock, 'lorvel:task-work', '--plan')
+    await claudeCalls($, clock, server, 'create_task', { title: 'A copy icon', body: '' })
+    const none = await band($)
+    expect(none).toBeNull()
+
+    await typed($, clock, 'lorvel:task-create', 'a copy icon')
+    await typed($, clock, 'lorvel:task-plan', 'LO-12')
+    await claudeCalls($, clock, server, 'log_progress', { task_id: 'LO-12', note: 'Done', status_slug: 'completed' })
+    await claudeCalls($, clock, server, 'create_task', { title: 'A copy icon', body: '' })
+    const kept = await band($)
+    expect(kept?.links).toEqual(['LO-12'])
+  })
+
+  test(`[${server}] a create_task that fails leaves the wait to the one that succeeds`, async ($, on) => {
+    const { clock } = engine(on, server, { stored: known })
+    await start($)
+    await typed($, clock, 'lorvel:task-create', 'a copy icon')
+
+    await claudeCalls($, clock, server, 'create_task', { body: '' })
+    const none = await band($)
+    expect(none).toBeNull()
+
+    await claudeCalls($, clock, server, 'create_task', { title: 'A copy icon', body: '' })
+    const made = await band($)
+    expect(made?.links).toEqual(['LO-709'])
+  })
+
+  test(`[${server}] a server the store cannot keep still has the created task read at once`, async ($, on) => {
+    const { reads, store, clock } = engine(on, server, { isStoreBroken: true })
+    await start($)
+    await typed($, clock, 'lorvel:task-create', 'a copy icon')
+
+    await claudeCalls($, clock, server, 'create_task', { title: 'A copy icon', body: '' })
+
+    expect(store.get('server:LO')).toBeUndefined()
+    const made = await band($)
+    expect(made?.links).toEqual(['LO-709'])
+    expect(reads).toEqual([{ server, tool: 'get_task', args: { task_id: 'LO-709' } }])
+  })
+
+  test(`[${server}] a task the band has not read yet keeps its place`, async ($, on) => {
+    const { reads, clock } = engine(on, server)
+    await start($)
+    await typed($, clock, 'lorvel:task-work', 'LO-707')
+    await typed($, clock, 'lorvel:task-create', 'a copy icon')
+
+    // The first Lorvel call names the server: the band reads its own task.
+    await claudeCalls($, clock, server, 'create_task', { title: 'A copy icon', body: '' })
+
+    const kept = await band($)
+    expect(kept?.links).toEqual(LO_704)
+    expect(reads.map(one => one.args.task_id)).toEqual(['LO-707', 'id-LO-704'])
   })
 }
 

@@ -240,7 +240,7 @@ case_ mode-quoted '' "typed 'LC-41'" "gett LC-41" "umsg \"\$(att \"\$(js \"\$AUT
 case_ mode-said-in-chat '' "typed 'LC-41'" "gett LC-41" "say \"\$AUTO\""
 
 # Calls this hook is not about: a subagent's, even with an empty agent_id; another tool; another
-# event; an id the transcript never shows, after waiting for it.
+# event.
 post "$T" > "$work/in"; check base "$SHOW"
 post "$T" "$NOTE" ready_for_production "$URL" mcp__lorvel__log_progress a1b2c3d4 > "$work/in"; check subagent ''
 post "$T" "$NOTE" ready_for_production "$URL" mcp__lorvel__log_progress '' > "$work/in"; check empty-agent-id ''
@@ -251,11 +251,20 @@ post "$T" "$NOTE" ready_for_production "$URL" mcp__lorvel__log_progress - toolu_
 for id in 'toolu_"x' 'toolu x' ''; do
   post "$T" "$NOTE" ready_for_production "$URL" mcp__lorvel__log_progress - "$id" > "$work/in"; check "odd id: $id" ''
 done
+# The call's own line not written yet, as in an interactive terminal, where Claude Code writes the
+# message holding the call only after its hooks return: every line already written came before the
+# call, and the hook reads them all, without waiting.
 t0=$(date +%s)
-post "$T" "$NOTE" ready_for_production "$URL" mcp__lorvel__log_progress - toolu_never > "$work/in"; check never-written ''
+post "$T" "$NOTE" ready_for_production "$URL" mcp__lorvel__log_progress - toolu_unwritten > "$work/in"; check call-not-written-yet "$SHOW"
 t=$(( $(date +%s) - t0 ))
-if [ "$t" -le 6 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL never-written: took ${t}s"; fi
-# A session that never ran task-work, or never with --auto, does not wait for the call's line.
+if [ "$t" -le 1 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL call-not-written-yet: took ${t}s"; fi
+for c in "mode|$MODE|typed 'LC-41'; gett LC-41; ok" "manual|''|typed 'LC-41 --manual'; gett LC-41; ok" \
+  "re-read|''|typed 'LC-41'; gett LC-41; ok; gett LC-41" "closed|''|typed 'LC-41 --auto'; logp ',\"status\":\"completed\"'"; do
+  name=${c%%|*}; rest=${c#*|}; w=${rest%%|*}; l=${rest#*|}
+  [ "$w" = "''" ] && w=''
+  f=$(tx "unwritten $name" "$l")
+  post "$f" > "$work/in"; check "call not written yet: $name" "$w"
+done
 # The command's own text, which names the flag, is not the flag.
 for c in "say 'hello'" "typed 'LC-41'" "typed 'LC-41'; umsg '- \`--auto\` ⇒ turns STOP-3 off'; say 'with --auto it ships'"; do
   f=$(tx "no-wait $c" "$c")
@@ -265,7 +274,7 @@ for c in "say 'hello'" "typed 'LC-41'" "typed 'LC-41'; umsg '- \`--auto\` ⇒ tu
   if [ "$t" -le 1 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL no wait: $c: took ${t}s"; fi
 done
 
-# Claude Code may write the call's line a moment after the hook starts: the hook waits for it.
+# Claude Code may write the call's line after the hook starts: the hook reads what is there.
 f=$(tx late "typed 'LC-41 --auto'")
 post "$f" > "$work/in"
 ( sleep 1; this >> "$f" ) &

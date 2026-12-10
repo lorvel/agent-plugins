@@ -55,16 +55,11 @@ grep -q -E -e '<command-args>[^<]*--auto' -e '"args":"[^"]*--auto' \
   -e '[[,]"Ship mode of [A-Z][A-Z0-9]*-[0-9]+, checked by the lorvel plugin: Auto applies to this run\.' \
   -- "$t" 2>/dev/null || exit 0
 
-# Claude Code writes the call's line to the transcript a moment after the call starts; by the time
-# the call has answered it is there, but wait for it a little rather than read a transcript that
-# has not caught up.
-n=0
-until grep -q -F -e "\"id\":\"$id\"" -- "$t" 2>/dev/null; do
-  n=$((n + 1))
-  [ "$n" -le 30 ] || exit 0
-  sleep 0.1 2>/dev/null || { sleep 1; n=$((n + 9)); }
-done
-
+# The scan reads up to the call's own line, where the transcript has it, and to its end where it
+# has not: whether the line is there yet depends on how the session runs. Under claude -p and in
+# the desktop app it is; in an interactive terminal (Claude Code 2.1.341) the message holding the
+# call reaches the transcript only after this hook returns, so waiting for it never ends well.
+# Either way, every line already written came before this call.
 case $(awk -v id="$id" -f "$here/lorvel-run.awk" -f "$here/lorvel-handover-scan.awk" -- "$t" 2>/dev/null) in
   flag) how='/lorvel:task-work --auto' ;;
   mode) how='/lorvel:task-work on a task in Ship mode Auto' ;;

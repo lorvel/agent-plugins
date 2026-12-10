@@ -1,6 +1,7 @@
 // The band above the prompt: the Lorvel task this session works on, always the
 // top-level one, with how far its subtasks have got. It reads the person's
-// Lorvel server through the session's own connection, and writes nothing.
+// Lorvel server through the session's own connection, and writes nothing to
+// it; in the desktop app, a copy icon puts a ref on the clipboard.
 //
 // Only a command puts a task on the band: /lorvel:task-work, /lorvel:task-plan
 // or /lorvel:task-split with a ref, typed or run by Claude through the Skill
@@ -8,13 +9,21 @@
 // project's tasks live on, and a write to the task on the band, or to one of
 // its subtasks, has it read again; so does the end of each turn.
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, ToolCallResult } from 'claude-code'
+import type { EngineInterface, Register, RenderSurface, ToolCallResult } from 'claude-code'
 
-import type { BandPhase, BandState } from '../../types'
+import type { BandPhase, BandState, CopyFlash } from '../../types'
 import { COMMANDS, LORVEL_CALL, callOf, isWrite, keyOf, laterRefsIn, namedIn, readTop, refIn, storeKey, touches } from './data'
 import { bandFrom, bandView } from './ui'
+import type { Copy } from './ui'
 
 const band = atom({ plugin: 'lorvel', key: 'band' } as const, null as BandState | null)
+
+/** The copy icon's last answer, while the band shows it. */
+const copied = atom({ plugin: 'lorvel', key: 'copied' } as const, null as CopyFlash | null)
+
+/** How long the tick shows after a copy, and the reason after one that failed. */
+const COPIED_MS = 1_500
+const FAILED_MS = 4_000
 
 /**
  * How many reads this session has started. Reads can answer out of order: only
@@ -178,6 +187,27 @@ async function notice($: EngineInterface, input: Record<string, unknown>, result
   }
 }
 
+/**
+ * The copy icon beside `ref` was pressed on `surface`: copies the bare ref,
+ * then the icon says how that went until a timer takes it away. Nothing here
+ * waits on the person: a press hook has ten seconds.
+ */
+async function copyRef($: EngineInterface, ref: string, surface: RenderSurface) {
+  let reason: string | null
+  try {
+    const result = await $.ui.copy({ text: ref, surface })
+    reason = result.isCopied ? null : result.reason
+  } catch (error) {
+    reason = messageOf(error)
+  }
+  const at = await $.clock.now()
+  await update($, copied, (): CopyFlash => ({ ref, at, reason }))
+  // A later press has its own timer: this one takes away only its own answer.
+  $.clock.after(reason === null ? COPIED_MS : FAILED_MS, () => {
+    void update($, copied, now => (now?.at === at && now.ref === ref ? null : now)).catch(() => undefined)
+  })
+}
+
 /** The turn ended: the task on the band is read again, for what changed outside this session. */
 async function again($: EngineInterface) {
   const now = await read($, band)
@@ -229,13 +259,33 @@ export const register: Register = on => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
+  // A reload keeps `$.state` and drops timers: an answer still on the icon
+  // would stay there for good.
+  on('session.start', async ($, e, next) => {
+    await update($, copied, () => null)
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const now = await read($, band)
     const shown = bandFrom(now)
     if (e.props.hasSurvey || shown === null) {
       return next(e)
     }
+    // The copy icon is the desktop app's alone (LO-714): the terminal draws no Svg.
+    if (e.surface !== 'desktop') {
+      return bandView($.ui.resolve(e), shown, e.props.bodyColumns, null)
+    }
+    const el = $.ui.resolve(e)
+    const flash = await read($, copied)
+    const copy: Copy = {
+      Button: el.Button,
+      Svg: el.Svg,
+      flash,
+      press: (ref, pressed) => copyRef($, ref, pressed.surface).catch(() => undefined),
+    }
 
-    return bandView($.ui.resolve(e), shown)
+    return bandView(el, shown, e.props.bodyColumns, copy)
   })
 }

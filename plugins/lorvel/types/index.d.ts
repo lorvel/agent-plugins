@@ -1,5 +1,6 @@
 // The values the lorvel plugin keeps in `$.state`, and the task shapes they
-// hold. The band above the prompt (hooks/band/) is the one module that keeps any.
+// hold. The band above the prompt (hooks/band/) is the one module that keeps any:
+// the task on it, and the answer of its copy icon while that shows.
 
 export type StatusCategory = 'todo' | 'in_progress' | 'completed' | 'dropped'
 
@@ -34,11 +35,19 @@ export type BandState = {
   reason: string | null
 }
 
+/**
+ * The last press of a copy icon on the band: the ref it copied, when, and why
+ * it failed (`null` when it copied). It shows for a moment, then goes.
+ */
+export type CopyFlash = { ref: string; at: number; reason: string | null }
+
 declare module 'claude-code' {
   interface PluginState {
     lorvel: {
       /** The task on the band, or null before a command named one. */
       band: BandState | null
+      /** The copy icon's answer while it shows, or null. */
+      copied: CopyFlash | null
     }
   }
 }

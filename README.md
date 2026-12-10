@@ -124,6 +124,12 @@ one: name a subtask and the band shows its parent.
 - **The second line** is the first of its subtasks in progress, in the order the subtasks
   are worked in, with `+N more` when others are in progress too. None in progress, no
   second line.
+- **A copy icon**, in the desktop app, sits right after each ref. Pressing it copies the
+  bare ref, such as `LA-12`; the icon turns into a tick for a moment, or, when nothing was
+  copied, says why in its place. The terminal has no icon, as it cannot draw one.
+- **On a narrow band** the ref, the count and `+N more` stay whole, on one line each. The
+  title is cut to fit, ending in `…`, and once fewer than 16 cells would be left for it, the
+  status label goes.
 
 **What moves it.** Only those three commands put a task on the band: typed by you, or run
 by Claude through the Skill tool in the main conversation — a subagent running one does
@@ -422,8 +428,9 @@ loader printed, the other refuses a subagent's look into `.lorvel/`. A hooks mod
 TypeScript in `plugins/lorvel/hooks/band/` that Claude Code runs itself, draws the band
 above the prompt: it reads tasks through the session's Lorvel connection, writes nothing to
 Lorvel, and keeps one value per project key on your machine, the name of the server that
-project's tasks were read from. That is a fact about the current contents, not a promise
-about every future commit.
+project's tasks were read from. In the desktop app it also writes a task's ref to your
+clipboard, when you press the copy icon beside it. That is a fact about the current
+contents, not a promise about every future commit.
 
 So: turning it on is a reasonable choice for a team that already trusts this
 repo the way it trusts its own, and an unreasonable one as a default for

@@ -1,9 +1,9 @@
-import type { On } from 'claude-code'
+import type { On, UiCopyResult } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import { refIn } from './data'
-import { bandOf } from './ui'
+import { bandOf, COPIED_ICON, COPY_ICON, fitsStatus } from './ui'
 
 // LO-707: the band on Lorvel's answers. A command puts a task on it, always
 // the top-level one; Claude's Lorvel calls name the server of a project's
@@ -497,4 +497,152 @@ test('a dropped subtask counts in neither side, and all dropped shows no count',
   expect(some.kind === 'task' && some.progress).toEqual({ done: 1, total: 1 })
   const none = bandOf({ ...task, subtasks: [sub('dropped'), sub('dropped')] })
   expect(none.kind === 'task' && none.progress).toBe(null)
+})
+
+// LO-714: the copy icon beside each ref, on the desktop app alone, and a band
+// too narrow for the status label.
+
+/** What the copy icons of a desktop band show: each Button's label and its Svg. */
+async function icons($: Engine, columns: number = BAND.props.bodyColumns) {
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, bodyColumns: columns } })
+  const labels = (await ui.findAll({ type: 'Button' })).map(one => String(one.props.label))
+  const sources = (await ui.findAll({ type: 'Svg' })).map(one => String(one.props.source))
+  const texts = (await ui.findAll({ type: 'Text' })).map(one => one.text)
+  await ui.unmount()
+
+  return { labels, sources, texts }
+}
+
+/** Answers the band's copies as the desktop app would, and keeps what it was asked. */
+function clipboard(on: On, answer: UiCopyResult) {
+  const copies: Json[] = []
+  on('ui.copy', (_, e) => {
+    copies.push({ text: e.text, surface: e.surface })
+
+    return { value: answer }
+  })
+
+  return copies
+}
+
+/** Presses the copy icon of `ref` on a desktop band, as a click does. */
+async function pressCopy($: Engine, ref: string) {
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await $.ui.press({ plugin: 'lorvel', surface: 'desktop', key: `copy:${ref}` })
+  await ui.unmount()
+}
+
+test('the desktop app draws a copy icon beside each ref; the terminal draws none', async ($, on) => {
+  const { clock } = engine(on, 'brainee', { stored: { 'server:LO': 'brainee' } })
+  await start($)
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+
+  const desktop = await icons($)
+  expect(desktop.labels).toEqual(['Copy LO-704', 'Copy LO-707'])
+  expect(desktop.sources).toEqual([COPY_ICON, COPY_ICON])
+
+  const terminal = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const buttons = await terminal.findAll({ type: 'Button' })
+  const texts = (await terminal.findAll({ type: 'Text' })).map(one => one.text)
+  await terminal.unmount()
+  expect(buttons).toHaveLength(0)
+  expect(texts).toContain('2/4')
+})
+
+test('a copy icon copies its bare ref, then shows a tick for a moment', async ($, on) => {
+  const copies = clipboard(on, { isCopied: true })
+  const { clock } = engine(on, 'brainee', { stored: { 'server:LO': 'brainee' } })
+  await start($)
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+
+  await pressCopy($, 'LO-707')
+  expect(copies).toEqual([{ text: 'LO-707', surface: 'desktop' }])
+  const ticked = await icons($)
+  expect(ticked.labels).toEqual(['Copy LO-704', 'Copied LO-707'])
+  expect(ticked.sources).toEqual([COPY_ICON, COPIED_ICON])
+
+  await clock.advance(1_499)
+  const still = await icons($)
+  expect(still.labels).toEqual(['Copy LO-704', 'Copied LO-707'])
+  await clock.advance(1)
+  const back = await icons($)
+  expect(back.labels).toEqual(['Copy LO-704', 'Copy LO-707'])
+})
+
+test('a copy that fails says why in place of its icon, a little longer, then the icon is back', async ($, on) => {
+  clipboard(on, { isCopied: false, reason: 'no-clipboard' })
+  const { clock } = engine(on, 'brainee', { stored: { 'server:LO': 'brainee' } })
+  await start($)
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+
+  await pressCopy($, 'LO-704')
+  const failed = await icons($)
+  expect(failed.labels).toEqual(['Copy LO-707'])
+  expect(failed.texts).toContain('Not copied · no-clipboard')
+  // The reason takes the place of LO-704's status label on a band where only
+  // the icon would leave room for it; LO-707's line keeps its own.
+  const narrow = await icons($, 60)
+  expect(narrow.texts.filter(one => one === 'In Progress')).toHaveLength(1)
+
+  await clock.advance(3_999)
+  const still = await icons($)
+  expect(still.texts).toContain('Not copied · no-clipboard')
+  await clock.advance(1)
+  const back = await icons($)
+  expect(back.labels).toEqual(['Copy LO-704', 'Copy LO-707'])
+  expect(back.texts).not.toContain('Not copied · no-clipboard')
+  const roomy = await icons($, 60)
+  expect(roomy.texts.filter(one => one === 'In Progress')).toHaveLength(2)
+})
+
+test('a reload takes away an answer still on the icon, whose timer it dropped', async ($, on) => {
+  clipboard(on, { isCopied: true })
+  const { clock } = engine(on, 'brainee', { stored: { 'server:LO': 'brainee' } })
+  await start($)
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await pressCopy($, 'LO-704')
+  const ticked = await icons($)
+  expect(ticked.labels).toEqual(['Copied LO-704', 'Copy LO-707'])
+
+  await start($)
+  const reloaded = await icons($)
+  expect(reloaded.labels).toEqual(['Copy LO-704', 'Copy LO-707'])
+})
+
+test('a band too narrow for the status label drops it, and keeps the count and +N more', async ($, on) => {
+  const { clock, set } = engine(on, 'brainee', { stored: { 'server:LO': 'brainee' } })
+  set('LO-708', 'in_progress')
+  await start($)
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+
+  for (const surface of SURFACES) {
+    for (const [columns, hasStatus] of [[40, false], [107, true]] as const) {
+      const ui = await $.ui.mount({ ...BAND, surface, props: { ...BAND.props, bodyColumns: columns } })
+      const texts = (await ui.findAll({ type: 'Text' })).map(one => one.text)
+      const links = (await ui.findAll({ type: 'Link' })).map(one => one.children.join(''))
+      await ui.unmount()
+      expect(links).toEqual(LO_704)
+      expect(texts).toContain('2/4')
+      expect(texts).toContain('+1 more')
+      expect(texts.includes('In Progress')).toBe(hasStatus)
+    }
+  }
+})
+
+test('the status label needs room for the line around it and a title of 16 cells, and for what follows the ref', () => {
+  const task = {
+    id: 'id-1',
+    ref: 'LO-704',
+    url: `${BASE}/id-1`,
+    title: 'One',
+    status: 'in_progress',
+    status_def: { slug: 'in_progress', label: 'In Progress' },
+  } as const
+  // mark 2 + ref 6 + gap 1 + title 16 + gap and label 12 + gap and `2/4` 4
+  expect(fitsStatus(task, 0, '2/4', 41, 0)).toBe(true)
+  expect(fitsStatus(task, 0, '2/4', 40, 0)).toBe(false)
+  expect(fitsStatus(task, 0, '2/4', 43, 2)).toBe(true)
+  expect(fitsStatus(task, 0, '2/4', 42, 2)).toBe(false)
+  expect(fitsStatus(task, 2, null, 39, 0)).toBe(true)
+  expect(fitsStatus(task, 2, null, 38, 0)).toBe(false)
 })

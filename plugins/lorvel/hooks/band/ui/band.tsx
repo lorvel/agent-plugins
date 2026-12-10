@@ -61,8 +61,13 @@ export const COPY_ICON = icon(
 /** A tick, in green, for a moment after a copy. */
 export const COPIED_ICON = icon('#3fa05f', '<path d="M4 12.5l5 5L20 6.5"/>')
 
-/** An arrow down from the task above, then right to the subtask: `↳` drawn. */
-export const BRANCH_ICON = icon(GREY, '<path d="M5 4v7a4 4 0 0 0 4 4h11"/><path d="M16 11l4 4-4 4"/>')
+/**
+ * An arrow down from the task above, then right to the subtask: `↳` drawn.
+ * Its shapes are raised 2 units in the viewBox: standing bare in a Box, not in
+ * a Button as the copy icon does, it otherwise sits about 1.3 px below the text
+ * beside it (measured on the desktop app, LO-716).
+ */
+export const BRANCH_ICON = icon(GREY, '<path d="M5 2v7a4 4 0 0 0 4 4h11"/><path d="M16 9l4 4-4 4"/>')
 
 /** The same arrow, where the surface draws no Svg. */
 export const BRANCH_MARK = '↳'

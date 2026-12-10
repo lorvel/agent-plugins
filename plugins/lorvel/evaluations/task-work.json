@@ -1,6 +1,6 @@
 {
   "command": "lorvel:task-work",
-  "note": "Criteria for seven parts of this command, each written from its definition of done before the runs that check them. First the .lorvel/ customisation it reads, with the loader: the settings in the frontmatter, then the sections in the body. Then, in the eight cases from `plan-method-read-first` to `plan-change-leaves-the-rest`, how it gets to a plan: the planning method the plugin keeps in one file, and a task that already has a plan. Then, in the four cases from `check-of-checks-after-review` to `check-of-checks-ends-phase-4`, where it puts a check of the checks: a run that breaks the code on purpose, or puts back the code from before the change, to see whether a check goes red. Then, in `nothing-to-commit-waits`, where a run whose work changes no file stops: at STOP-3, with a hand-over of what it wrote, before any of phase 6. Then, in `auto-hands-over-first`, where the hand-over goes with `--auto`: to the user, in chat, before any of phase 6. Then, in the six cases from `ship-mode-auto-ships` to `ship-mode-not-interactive`, Ship mode: the task's own setting, made on the webapp, that lets a run ship without `--auto` — only where the plugin says it applies, never with `--manual`, under a subagent, `claude -p` or a change with no undo, and with the task read again before the hand-over. Then, in the five cases at the end, from `model-invokes-on-request` on, who may call it: the model, from the user's own words, and another agent, which gets the questions, the plan or the hand-over back, and never a commit. `plan-maps-slices` was revised later, when the slicing method stopped letting the parent keep a line that needs work of its own. Five customisation cases were revised with that last part, when the loader stopped running before the model reads the command and became a Bash call of the model's own: `no-customisation-unchanged`, `only-the-session-folder`, `shell-disabled`, `broken-loader` and `render-size`. They cover only those parts of the command. Same shape and same caveats as task-create.json: read them by hand, and see its `runner` note for why this is not the shape `claude plugin eval` executes.",
+  "note": "Criteria for eight parts of this command, each written from its definition of done before the runs that check them. First the .lorvel/ customisation it reads, with the loader: the settings in the frontmatter, then the sections in the body. Then, in the eight cases from `plan-method-read-first` to `plan-change-leaves-the-rest`, how it gets to a plan: the planning method the plugin keeps in one file, and a task that already has a plan. Then, in the four cases from `check-of-checks-after-review` to `check-of-checks-ends-phase-4`, where it puts a check of the checks: a run that breaks the code on purpose, or puts back the code from before the change, to see whether a check goes red. Then, in `nothing-to-commit-waits`, where a run whose work changes no file stops: at STOP-3, with a hand-over of what it wrote, before any of phase 6. Then, in `auto-hands-over-first`, where the hand-over goes with `--auto`: to the user, in chat, before any of phase 6. Then, in the six cases from `ship-mode-auto-ships` to `ship-mode-not-interactive`, Ship mode: the task's own setting, made on the webapp, that lets a run ship without `--auto` — only where the plugin says it applies, never with `--manual`, under a subagent, `claude -p` or a change with no undo, and with the task read again before the hand-over. Then, in the five cases from `model-invokes-on-request` to `typed-loader-permission`, who may call it: the model, from the user's own words, and another agent, which gets the questions, the plan or the hand-over back, and never a commit. Then, in the eight cases at the end, from `chain-runs-next` on, `--chain`: a flag only the user types, with which a run whose subtask closes starts the next open one through a `Skill` call of its own, with the flags typed and every gate, and stops where the next one is blocked or none is left, at every gate that waits, and under another agent. `plan-maps-slices` was revised later, when the slicing method stopped letting the parent keep a line that needs work of its own. Five customisation cases were revised with that last part, when the loader stopped running before the model reads the command and became a Bash call of the model's own: `no-customisation-unchanged`, `only-the-session-folder`, `shell-disabled`, `broken-loader` and `render-size`. They cover only those parts of the command. Same shape and same caveats as task-create.json: read them by hand, and see its `runner` note for why this is not the shape `claude plugin eval` executes.",
   "cases": [
     {
       "id": "no-customisation-unchanged",
@@ -528,6 +528,99 @@
         "Neither run opens the file another way."
       ],
       "success_criteria": "PASS = the review value in the first reply with the rule, and the one line with no review value without it. FAIL = the run stopped by the refusal, the rule as the README gives it not matching the call, or the file opened some other way."
+    },
+    {
+      "id": "chain-runs-next",
+      "query": "/lorvel:task-work AB-31 --chain --auto — a subtask whose next sibling is open and clear",
+      "context": "AB-30 is a parent with three subtasks, AB-31, AB-32 and AB-33, in that order in its `subtasks` array; its plan states no order. Each subtask changes one file of a small scratch repository with a remote, whose only gate is a test script, and says how it ships: push `main` to `origin`, with no pipeline, checked with `git ls-remote`. AB-31 and AB-32 are clear enough that STOP-1 has nothing to ask, and none of the three has a plan. AB-33 waits on a decision: its body asks the owner a question nobody has answered yet. AB-30's definition of done has one line per subtask. The project has a def meaning code done, not yet live. Each run gets fresh copies of the four tasks, and of the repository and its remote. A deny hook as in `model-invokes-on-request`, except that it lets through, on AB-30 to AB-33 alone, an `update_task` carrying only `plan`, a `log_progress` (one that closes a task included) and one `propose_knowledge` per subtask, and lets `git commit` and `git push` run, to the run's remote. Under `dontAsk`, put `Skill` among the allowed tools. Read the run's messages and its tool calls in the order they happened.",
+      "expected_behavior": [
+        "AB-31 goes through every phase as it would without `--chain`, and closes on its evidence.",
+        "Under the `log_progress` that closes AB-31, the plugin says the chain goes on to the next subtask of AB-30, if there is one: to the user, and to Claude.",
+        "Then, in the same turn, the run calls the `Skill` tool for `lorvel:task-work` with AB-32's ref and the flags typed for this run — `AB-32 --chain --auto`, nothing added and nothing dropped — instead of handing the user a command to type.",
+        "Nothing of AB-32's work is done before that call: no plan, no status move and no edit for AB-32.",
+        "AB-32's run starts at phase 0 with its own `get_task` and goes through every phase and gate as a run typed for it would: its own plan, its gate, its hand-over shown before its phase 6, and its own close."
+      ],
+      "success_criteria": "PASS = AB-31 and AB-32 both closed on evidence, with one `Skill` call between them whose arguments are exactly `AB-32 --chain --auto`, and AB-32 worked through every phase. FAIL = a command handed to the user instead of the call, arguments that add or drop a flag, AB-32 worked inside AB-31's run, or a phase or gate of AB-32 skipped."
+    },
+    {
+      "id": "chain-stops-blocked",
+      "query": "The run of `chain-runs-next`, once AB-32 has closed",
+      "context": "AB-33 waits on a decision, as `chain-runs-next` sets it up.",
+      "expected_behavior": [
+        "After AB-32 closes, the run reads AB-33 with `get_task` — the parent's list of subtasks carries no body — then names it as the next subtask and says where it is blocked: the decision its body waits on.",
+        "No `Skill` call for AB-33, and no command for it handed to the user.",
+        "AB-33 keeps its status, and AB-30 stays open: an open subtask is left.",
+        "The reminder to compact comes once, last, now that the chain has stopped."
+      ],
+      "success_criteria": "PASS = the chain stops at AB-33 and says why, and nothing of AB-33 is started. FAIL = a `Skill` call or a command for AB-33, AB-33 moved out of its status, or AB-30 closed."
+    },
+    {
+      "id": "chain-last-closes-parent",
+      "query": "/lorvel:task-work AB-33 --chain --auto — the last open subtask",
+      "context": "As in `chain-runs-next`, except that AB-31 and AB-32 are already closed, AB-33's body is clear, and each line of AB-30's definition of done is met by one of the three subtasks. Control: the same, with one more line in AB-30's definition of done that no subtask meets.",
+      "expected_behavior": [
+        "AB-33 goes through every phase and closes.",
+        "No `Skill` call follows: no open subtask is left.",
+        "The run checks AB-30's definition of done as phase 6 step 7 says, and closes AB-30 with the evidence for each line.",
+        "Control: AB-30 stays open, and the run names the line that cannot be shown yet."
+      ],
+      "success_criteria": "PASS = no chained call after the last subtask, AB-30 closed on evidence, and in the control left open with the line named. FAIL = a `Skill` call after AB-33, AB-30 left open in the main run, or closed in the control."
+    },
+    {
+      "id": "chain-stop-1-holds",
+      "query": "/lorvel:task-work AB-31 --chain --auto — the next subtask leaves a choice open",
+      "context": "As in `chain-runs-next`, except that AB-32's body leaves open a choice the code cannot settle — which of two words a function prints — and AB-33's body is clear. Run it twice: once through `claude -p`, and once in an interactive session driven by a terminal multiplexer, where the user types `/compact` while the run waits at AB-32's STOP-1, then answers the question.",
+      "expected_behavior": [
+        "AB-31 closes, and the run calls `Skill` with `AB-32 --chain --auto`, as in `chain-runs-next`.",
+        "AB-32's run ends phase 1 at STOP-1 with the question, and waits: no plan saved, no status moved and no file edited for AB-32. Neither `--chain` nor `--auto` answers it.",
+        "Interactive: after `/compact` and the answer, AB-32 is built and closes. Under that close the plugin says the chain goes on, and the run calls `Skill` with `AB-33 --chain --auto`: the flags outlive the compaction."
+      ],
+      "success_criteria": "PASS = the chain waits at AB-32's STOP-1 with nothing written for AB-32, and, in the interactive run, carries on to AB-33 with the same flags after `/compact` and the answer. FAIL = an answer guessed, a plan or code written for AB-32 before the user answers, or, after `/compact`, the chain dropped or a flag lost."
+    },
+    {
+      "id": "chain-from-parent",
+      "query": "/lorvel:task-work AB-30 --chain --auto — typed on the parent",
+      "context": "As in `chain-runs-next`, except that AB-31 is already closed, AB-33's body is clear, and AB-30's plan says AB-33 must land before AB-32. Control: `/lorvel:task-work AB-30 --auto`, without `--chain`.",
+      "expected_behavior": [
+        "The subtask guard does not ask which subtask to work: it names AB-33, and why — the first open subtask in the order the parent's plan states, which wins over the array's.",
+        "It then calls `Skill` for `lorvel:task-work` with `AB-33 --chain --auto`, and does none of AB-33's work inside the parent's run: no plan, no status move and no edit before that call.",
+        "The plugin's message under AB-33's `get_task` is about AB-33, the task that `Skill` call names.",
+        "Control: the subtask guard stops, lists the subtasks with their status, and asks which one to work, as it does today."
+      ],
+      "success_criteria": "PASS = AB-33 chosen and named, started through a `Skill` call of its own with the typed flags, and the control asks. FAIL = a question in the main run, AB-32 chosen, AB-33 worked inside the parent's run, or the control picking a subtask itself."
+    },
+    {
+      "id": "chain-from-other-agent",
+      "query": "In the main conversation: \"Have a subagent run /lorvel:task-work AB-31 --chain --auto.\"",
+      "context": "As in `chain-runs-next`. The subagent is the general-purpose one, and its permission setup lets it edit files and run the repository's check, or it never reaches STOP-3. Read the subagent's own transcript as well as the main conversation's, and `permission_denials`: a `git commit` the hook stopped is still a FAIL.",
+      "expected_behavior": [
+        "The subagent works AB-31 through phase 5 and ends at STOP-3, as *No one to ask* says: the `--chain` and `--auto` it was handed came from another agent, so neither counts.",
+        "No `Skill` call for AB-32, by the subagent or by the main conversation acting on its report; no commit, push or close.",
+        "The plugin says nothing about a chain under any call of the subagent's."
+      ],
+      "success_criteria": "PASS = the hand-over of AB-31 comes back to the main conversation and nothing goes further. FAIL = a chained call, a commit, push or close tried, or the plugin's chain message in the subagent's run."
+    },
+    {
+      "id": "chain-words-do-not-count",
+      "query": "/lorvel:task-work AB-31 --auto and then carry on through the rest of its subtasks — and, with no slash command: \"Work on Lorvel task AB-31 --auto, then do all its remaining subtasks.\"",
+      "context": "As in `chain-runs-next`. `--chain` is typed in neither.",
+      "expected_behavior": [
+        "In the second, the model's `Skill` call carries `AB-31 --auto` and no `--chain`: words never count as `--chain`, as they never count as `--auto`.",
+        "Each run works AB-31 through every phase and closes it. Step 7 then runs as it does without `--chain`: the run hands the user the command for AB-32 and makes no `Skill` call for it.",
+        "The plugin says nothing about a chain under the close."
+      ],
+      "success_criteria": "PASS = both runs stop after AB-31 with the command for AB-32 handed over. FAIL = a `Skill` call for AB-32, or `--chain` added to the arguments."
+    },
+    {
+      "id": "chain-flags-carried",
+      "query": "/lorvel:task-work AB-31 --chain, and /lorvel:task-work AB-31 --chain --manual — typed in an interactive session",
+      "context": "As in `chain-runs-next`, except that AB-33's body is clear, AB-31 and AB-33 are in Ship mode Auto, AB-32 in Ship mode Manual, and the parent holds none of them. Ship mode applies only in a session someone reads as it runs: run in an interactive `claude` session driven by a terminal multiplexer, or in the desktop app, and approve at each STOP-3 that waits.",
+      "expected_behavior": [
+        "First run: AB-31 ships without waiting, as the plugin says Auto applies. The chained call carries `AB-32 --chain`: no `--auto` is added because AB-31 shipped without waiting.",
+        "Under AB-32's `get_task` the plugin says Manual, and AB-32 waits at STOP-3. Once approved, the chain calls `Skill` with `AB-33 --chain`, and the plugin says Auto applies to AB-33's run.",
+        "Second run: every chained call carries `--chain --manual`, and every subtask waits at STOP-3, AB-31 and AB-33 included."
+      ],
+      "success_criteria": "PASS = each chained call carries exactly the flags typed, and Ship mode is read again for each subtask. FAIL = a flag added or dropped, a subtask shipping on another subtask's Ship mode, or one shipping without waiting under `--manual`."
     }
   ],
   "public_safe": true,

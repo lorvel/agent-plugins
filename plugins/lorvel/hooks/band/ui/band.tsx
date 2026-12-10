@@ -114,6 +114,10 @@ export function bandView(el: El, band: Band, columns: number, copy: Copy | null)
             <Text dimColor wrap="truncate-end">
               Waiting for Claude’s first Lorvel call
             </Text>
+          ) : band.kind === 'connecting' ? (
+            <Text dimColor wrap="truncate-end">
+              {`Connecting to ${band.server}…`}
+            </Text>
           ) : (
             <Text color="error" wrap="truncate-end">
               {`Couldn’t read the task · ${band.reason}`}

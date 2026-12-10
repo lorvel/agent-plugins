@@ -20,10 +20,15 @@ export type TopTask = TaskFields & { subtasks: readonly TaskFields[] }
 
 /**
  * Where the band stands: `waiting` for a Lorvel call to name the server of
- * `key`, `reading` the task for the first time, `ready` with `top` read, or
+ * `key`, `reading` the task for the first time, `connecting` while the engine
+ * refuses the first read before the server answers (as while the server still
+ * connects) and the band reads again, `ready` with `top` read, or
  * `unreachable` when the first read failed (`reason` says why).
  */
-export type BandPhase = 'waiting' | 'reading' | 'ready' | 'unreachable'
+export type BandPhase = 'waiting' | 'reading' | 'connecting' | 'ready' | 'unreachable'
+
+/** The server the band waits on while `connecting`, and when the engine first refused a read of it (ms). */
+export type Connecting = { server: string; since: number }
 
 export type BandState = {
   /** The ref the last command named, in capitals: the task or one of its subtasks. */
@@ -34,6 +39,11 @@ export type BandState = {
   top: TopTask | null
   phase: BandPhase
   reason: string | null
+  /**
+   * Set while the band waits on a server, null otherwise. Absent from a band
+   * kept before this field was: read it as null.
+   */
+  connecting?: Connecting | null
 }
 
 /**

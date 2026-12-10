@@ -9,12 +9,15 @@
 // or the one on it has closed. Claude's other Lorvel calls never move it. They
 // name the server a project's tasks live on, and a write to the task on the
 // band, or to one of its subtasks, has it read again; so does the end of each
-// turn.
+// turn. A first read that the engine refuses before the server answers, as
+// while that server still connects as the session opens, shows
+// `Connecting to <server>…` and is tried again every two seconds; still refused
+// 30 seconds after the first, it shows why, as a failed read does (LO-717).
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, RenderSurface, ToolCallResult } from 'claude-code'
+import type { EngineInterface, Register, RenderSurface, Timer, ToolCallResult } from 'claude-code'
 
 import type { BandPhase, BandState, CopyFlash } from '../../types'
-import { COMMANDS, CREATE, LORVEL_CALL, callOf, isClosed, isWrite, keyOf, laterRefsIn, namedIn, readTop, refIn, storeKey, touches } from './data'
+import { COMMANDS, CREATE, LORVEL_CALL, Unreached, callOf, isClosed, isWrite, keyOf, laterRefsIn, messageOf, namedIn, readTop, refIn, storeKey, touches } from './data'
 import { bandFrom, bandView } from './ui'
 import type { Copy } from './ui'
 
@@ -34,18 +37,24 @@ const COPIED_MS = 1_500
 const FAILED_MS = 4_000
 
 /**
+ * How long the band waits on a server the engine refuses its first read of,
+ * from the first refusal, and how often it reads again meanwhile.
+ */
+const CONNECT_MS = 30_000
+const RETRY_MS = 2_000
+
+/** The phases in which a Lorvel call of Claude's that names the band's project starts a read. */
+const UNREAD: readonly BandPhase[] = ['waiting', 'connecting', 'unreachable']
+
+/**
  * How many reads this session has started. Reads can answer out of order: only
  * the one started last writes what it read, so an older answer never lands on
  * a newer one.
  */
 let started = 0
 
-/** The first line of what went wrong. */
-function messageOf(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error)
-
-  return text.split('\n')[0] || 'no answer'
-}
+/** The read set to run again while the band waits on a server: one at a time. */
+let retrying: Timer | null = null
 
 /** The server a project's tasks were last seen on, on this machine, or null. */
 async function serverFor($: EngineInterface, key: string): Promise<string | null> {
@@ -73,8 +82,9 @@ async function learn($: EngineInterface, key: string, server: string) {
 /**
  * Reads the top-level task of the band's ref, while that ref is still the one
  * on the band. A failed read keeps a task already read; with none, the band
- * says why it could not read one. A read another one started after it writes
- * nothing.
+ * says why it could not read one, or, while the engine refuses the read before
+ * the server answers, waits on that server and reads again. A read another one
+ * started after it writes nothing.
  */
 async function load($: EngineInterface, ref: string, server: string) {
   const now = await read($, band)
@@ -90,17 +100,70 @@ async function load($: EngineInterface, ref: string, server: string) {
       return
     }
     await update($, band, (state): BandState | null =>
-      state?.ref === ref ? { ...state, top, phase: 'ready', reason: null } : state,
+      state?.ref === ref ? { ...state, top, phase: 'ready', reason: null, connecting: null } : state,
     )
   } catch (error) {
     if (ticket !== started) {
       return
     }
     const reason = messageOf(error)
+    // A clock that fails leaves a phase to write all the same.
+    const at = await $.clock.now().catch(() => Date.now())
+    let isWaiting = false
+    await update($, band, (state): BandState | null => {
+      isWaiting = false
+      if (state?.ref !== ref || state.top !== null) {
+        return state
+      }
+      // The wait runs from the first refusal on this server, across reads.
+      const since = state.connecting?.server === server ? state.connecting.since : at
+      isWaiting = error instanceof Unreached && at - since < CONNECT_MS
+
+      return isWaiting
+        ? { ...state, phase: 'connecting', reason, connecting: { server, since } }
+        : { ...state, phase: 'unreachable', reason, connecting: null }
+    })
+    if (isWaiting) {
+      retryLater($, ref, server)
+    }
+  }
+}
+
+/** Sets the band's next read of `ref` on `server`, in place of one already set. */
+function retryLater($: EngineInterface, ref: string, server: string) {
+  retrying?.cancel()
+  retrying = $.clock.after(RETRY_MS, () => {
+    retrying = null
+    void retry($, ref, server).catch(() => undefined)
+  })
+}
+
+/** A read set while the band waited on a server comes due: it runs if the band still waits for `ref`. */
+async function retry($: EngineInterface, ref: string, server: string) {
+  const now = await read($, band)
+  if (now?.ref === ref && now.phase === 'connecting') {
+    await load($, ref, server)
+  }
+}
+
+/**
+ * A reload drops timers: a band still waiting on a server has its next read
+ * set again. A wait older than its window, as one kept from a session that is
+ * resumed later, starts over, so the next refusal does not end it at once.
+ */
+async function resume($: EngineInterface) {
+  const now = await read($, band)
+  const connecting = now?.connecting ?? null
+  if (now === null || now.phase !== 'connecting' || connecting === null) {
+    return
+  }
+  const at = await $.clock.now()
+  if (at - connecting.since >= CONNECT_MS) {
     await update($, band, (state): BandState | null =>
-      state?.ref === ref && state.top === null ? { ...state, phase: 'unreachable', reason } : state,
+      state?.ref === now.ref && state.phase === 'connecting' ? { ...state, connecting: { server: connecting.server, since: at } } : state,
     )
   }
+  retryLater($, now.ref, connecting.server)
 }
 
 /**
@@ -115,7 +178,9 @@ async function pin($: EngineInterface, ref: string, known: string | null = null)
   const now = await read($, band)
   const top = now?.top != null && touches(now.top, [ref]) ? now.top : null
   const phase: BandPhase = top !== null ? 'ready' : server === null ? 'waiting' : 'reading'
-  await update($, band, (): BandState => ({ ref, key, top, phase, reason: null }))
+  // The same ref named again while the band waits on its server: the wait goes on, and shows.
+  const connecting = now?.ref === ref && top === null ? (now.connecting ?? null) : null
+  await update($, band, (): BandState => ({ ref, key, top, phase, reason: null, connecting }))
   if (server !== null) {
     await load($, ref, server)
   }
@@ -192,8 +257,8 @@ async function created($: EngineInterface, server: string, ref: string): Promise
  * One of Claude's Lorvel calls answered. Its answer names the server of its
  * task's project. A create_task in the main conversation may be the task a
  * run of /lorvel:task-create waits for. A band still waiting for that server,
- * or that could not read its task, reads it now; a write to the task on the
- * band, or to one of its subtasks, has it read again.
+ * waiting on it to connect, or that could not read its task, reads it now; a
+ * write to the task on the band, or to one of its subtasks, has it read again.
  */
 async function notice($: EngineInterface, input: Record<string, unknown>, result: ToolCallResult) {
   const call = callOf(String(input.tool))
@@ -213,7 +278,7 @@ async function notice($: EngineInterface, input: Record<string, unknown>, result
   if (now === null) {
     return
   }
-  if (now.phase === 'waiting' || now.phase === 'unreachable') {
+  if (UNREAD.includes(now.phase)) {
     if (named === null || keyOf(named.ref) !== now.key) {
       return
     }
@@ -221,7 +286,7 @@ async function notice($: EngineInterface, input: Record<string, unknown>, result
     // claim the band moves it to `reading`, and the rest find it there.
     let isClaimed = false
     await update($, band, (state): BandState | null => {
-      isClaimed = state?.ref === now.ref && (state.phase === 'waiting' || state.phase === 'unreachable')
+      isClaimed = state?.ref === now.ref && UNREAD.includes(state.phase)
 
       return isClaimed && state !== null ? { ...state, phase: 'reading', reason: null } : state
     })
@@ -314,9 +379,11 @@ export const register: Register = on => {
   }).catch(($, e, next) => next(e))
 
   // A reload keeps `$.state` and drops timers: an answer still on the icon
-  // would stay there for good.
+  // would stay there for good, and a band waiting on a server would not read
+  // again.
   on('session.start', async ($, e, next) => {
     await update($, copied, () => null)
+    void resume($).catch(() => undefined)
 
     return next(e)
   }).catch(($, e, next) => next(e))

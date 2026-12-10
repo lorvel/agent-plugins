@@ -167,7 +167,10 @@ Claude's first Lorvel call that answers with a task of the same project, and kee
 that project key (`LA` of `LA-12`), across sessions on this machine. Until then the band
 says `Waiting for Claude’s first Lorvel call`. A read that fails before one has succeeded
 shows `Couldn’t read the task ·` and the first line of the error; one that fails later
-leaves the band as it was.
+leaves the band as it was. A first read that Claude Code refuses before the server answers,
+as it does while the server is still connecting when the session opens, shows
+`Connecting to <server>…` instead, and the band reads again every two seconds. If Claude Code
+still refuses 30 seconds after the first refusal, the band shows the error.
 
 It writes nothing to Lorvel. It is drawn by a hooks module, `plugins/lorvel/hooks/band/`,
 that Claude Code runs itself, and was built and checked on Claude Code 2.1.337, in the

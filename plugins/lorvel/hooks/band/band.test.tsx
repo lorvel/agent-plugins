@@ -63,11 +63,21 @@ function world(): Map<string, Json> {
 
 /**
  * `stored`: what the plugin's store holds at the start. `isFailing`: whether
- * the server refuses the band's reads now. `delays`: how late, in ms, the
- * band's reads answer, one per read in order; each answers what the server held
- * when it was asked. `isStoreBroken`: whether the store refuses every write.
+ * the server refuses the band's reads now. `isUnconnected`: whether the engine
+ * refuses them before any server answers, as while the server still connects.
+ * `delays`: how late, in ms, the band's answered reads answer, one per read in
+ * order; each answers what the server held when it was asked. `isHeld`: whether
+ * a read asked now never answers. `isStoreBroken`: whether the store refuses
+ * every write.
  */
-type EngineOptions = { stored?: Record<string, string>; isFailing?: () => boolean; delays?: number[]; isStoreBroken?: boolean }
+type EngineOptions = {
+  stored?: Record<string, string>
+  isFailing?: () => boolean
+  isUnconnected?: () => boolean
+  isHeld?: () => boolean
+  delays?: number[]
+  isStoreBroken?: boolean
+}
 
 /**
  * Stands for the engine beneath the plugin and for two Lorvel servers: `server`
@@ -114,8 +124,17 @@ function engine(on: On, server: string, options: EngineOptions = {}) {
     return <Text>engine</Text>
   })
   const delays = [...(options.delays ?? [])]
-  on('mcp.call', async (_, e) => {
+  on('mcp.call', async (_, e, next) => {
     reads.push({ server: e.server, tool: e.tool, args: e.args ?? {} })
+    if (options.isHeld?.()) {
+      return new Promise<never>(() => undefined)
+    }
+    if (options.isUnconnected?.()) {
+      // Nothing beneath answers, so the kit refuses the call, as the engine
+      // refuses one to a server that has not connected yet: with its own words,
+      // `no implementation for mcp.call`, since a stub cannot give the engine's.
+      return next(e)
+    }
     if (options.isFailing?.()) {
       return { value: { content: [{ type: 'text', text: 'Unauthorized: the token was revoked\nSign in again' }], isError: true } }
     }
@@ -400,6 +419,162 @@ for (const server of SERVERS) {
     await turnEnds($, clock)
     const kept = await band($)
     expect(kept?.links).toEqual(LO_704)
+  })
+
+  test(`[${server}] a server that answers with an error: the band says why at once, and does not read again by itself`, async ($, on) => {
+    const { reads, clock } = engine(on, server, { stored: known, isFailing: () => true })
+    await start($)
+    await typed($, clock, 'lorvel:task-work', 'LO-707')
+
+    const failed = await band($)
+    expect(failed?.texts).toEqual(['LO-707', 'Couldn’t read the task · Unauthorized: the token was revoked'])
+
+    await clock.advance(30_000)
+    expect(reads).toHaveLength(1)
+  })
+
+  // LO-717: a first read the engine refuses before the server answers, as while
+  // the server still connects as the session opens. The band waits on it and
+  // reads again every 2 s, for 30 s from the first refusal.
+
+  test(`[${server}] a first read the engine refuses: the band says it is connecting, and reads again until the server is up`, async ($, on) => {
+    let isConnected = false
+    const { reads, clock } = engine(on, server, { stored: known, isUnconnected: () => !isConnected })
+    await start($)
+    await typed($, clock, 'lorvel:task-work', 'LO-707')
+
+    const connecting = await band($)
+    expect(connecting?.links).toEqual([])
+    expect(connecting?.texts).toEqual(['LO-707', `Connecting to ${server}…`])
+    expect(reads).toHaveLength(1)
+
+    await clock.advance(4_000)
+    const still = await band($)
+    expect(still?.texts).toEqual(['LO-707', `Connecting to ${server}…`])
+    expect(reads).toHaveLength(3)
+
+    // The server is up by the read at 6 s: no call of Claude's, no end of a turn.
+    isConnected = true
+    await clock.advance(2_000)
+    const read = await band($)
+    expect(read?.links).toEqual(LO_704)
+    expect(reads.slice(3).map(one => one.args.task_id)).toEqual(['LO-707', 'id-LO-704'])
+
+    await clock.advance(30_000)
+    expect(reads).toHaveLength(5)
+  })
+
+  test(`[${server}] a server still refused 30 s after the first refusal: the band says why, and stops reading`, async ($, on) => {
+    const { reads, clock } = engine(on, server, { stored: known, isUnconnected: () => true })
+    await start($)
+    await typed($, clock, 'lorvel:task-work', 'LO-707')
+
+    await clock.advance(28_000)
+    const waiting = await band($)
+    expect(waiting?.texts).toEqual(['LO-707', `Connecting to ${server}…`])
+    expect(reads).toHaveLength(15)
+
+    await clock.advance(2_000)
+    const failed = await band($)
+    expect(failed?.texts).toEqual(['LO-707', 'Couldn’t read the task · no implementation for mcp.call'])
+    expect(reads).toHaveLength(16)
+
+    await clock.advance(30_000)
+    expect(reads).toHaveLength(16)
+  })
+
+  test(`[${server}] a Lorvel call of Claude's while the band waits on the server reads at once, still saying it connects; the read set for later then does nothing`, async ($, on) => {
+    let isConnected = false
+    const { reads, clock } = engine(on, server, { stored: known, isUnconnected: () => !isConnected, delays: [50] })
+    await start($)
+    await typed($, clock, 'lorvel:task-work', 'LO-707')
+
+    isConnected = true
+    await claudeCalls($, clock, server, 'get_task', { task_id: 'LO-704' })
+    const reading = await band($)
+    expect(reading?.texts).toEqual(['LO-707', `Connecting to ${server}…`])
+
+    await clock.advance(50)
+    const read = await band($)
+    expect(read?.links).toEqual(LO_704)
+    expect(reads).toHaveLength(3)
+
+    await clock.advance(2_000)
+    expect(reads).toHaveLength(3)
+  })
+
+  test(`[${server}] while the band waits on the server, the end of a turn reads once and leaves one read set`, async ($, on) => {
+    const { reads, clock } = engine(on, server, { stored: known, isUnconnected: () => true })
+    await start($)
+    await typed($, clock, 'lorvel:task-work', 'LO-707')
+
+    await clock.advance(1_000)
+    await turnEnds($, clock)
+    expect(reads).toHaveLength(2)
+
+    // The read set at the start gave way to the one the turn's read set, for 3 s.
+    await clock.advance(1_000)
+    expect(reads).toHaveLength(2)
+    await clock.advance(1_000)
+    expect(reads).toHaveLength(3)
+    await clock.advance(2_000)
+    expect(reads).toHaveLength(4)
+  })
+
+  test(`[${server}] the same command again while the band waits on the server: the wait shows and goes on from its start`, async ($, on) => {
+    const { reads, clock } = engine(on, server, { stored: known, isUnconnected: () => true })
+    await start($)
+    await typed($, clock, 'lorvel:task-work', 'LO-707')
+
+    await clock.advance(20_000)
+    await typed($, clock, 'lorvel:task-work', 'LO-707')
+    const again = await band($)
+    expect(again?.texts).toEqual(['LO-707', `Connecting to ${server}…`])
+
+    await clock.advance(10_000)
+    const failed = await band($)
+    expect(failed?.texts).toEqual(['LO-707', 'Couldn’t read the task · no implementation for mcp.call'])
+    const done = reads.length
+    await clock.advance(10_000)
+    expect(reads).toHaveLength(done)
+  })
+
+  test(`[${server}] a session resumed long after the band began to wait starts the wait over`, async ($, on) => {
+    let isHeld = false
+    const { clock } = engine(on, server, { stored: known, isUnconnected: () => true, isHeld: () => isHeld })
+    await start($)
+    await typed($, clock, 'lorvel:task-work', 'LO-707')
+    await clock.advance(10_000)
+
+    // The clock jumps, as across a session closed and resumed. The kit keeps
+    // the module's timers, so a read that never answers stands for the ones a
+    // reload drops: no read runs on while the clock jumps.
+    isHeld = true
+    await clock.advance(2_000)
+    await clock.set(10 * 60_000)
+    isHeld = false
+    await start($)
+    await clock.advance(2_000)
+    const connecting = await band($)
+    expect(connecting?.texts).toEqual(['LO-707', `Connecting to ${server}…`])
+  })
+
+  test(`[${server}] a session start while the band waits on the server sets its next read again`, async ($, on) => {
+    const { reads, clock } = engine(on, server, { stored: known, isUnconnected: () => true })
+    await start($)
+    await typed($, clock, 'lorvel:task-work', 'LO-707')
+
+    // A reload runs session.start again, and drops the module's timers.
+    await clock.advance(1_500)
+    await start($)
+    await clock.settle()
+
+    await clock.advance(500)
+    expect(reads).toHaveLength(1)
+    await clock.advance(1_500)
+    expect(reads).toHaveLength(2)
+    const connecting = await band($)
+    expect(connecting?.texts).toEqual(['LO-707', `Connecting to ${server}…`])
   })
 
   test(`[${server}] a subagent's write to a subtask reads the band again`, async ($, on) => {

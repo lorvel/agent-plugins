@@ -16,7 +16,7 @@ metadata:
       - {id: review, kind: step, mode: extend, what: "Phase 4 — a review pass, every gate again, then, where the plan or the project asks for one, a run that breaks the code, or puts the old code back, to see a check go red"}
       - {id: hand-over, kind: step, mode: extend, what: "Phase 5 — summarise, move to code done, not yet live"}
       - {id: STOP-3, kind: gate, in: [hand-over], mode: locked, what: "At the end of phase 5 — wait for the hand-over to be approved, even with nothing to commit; `--auto`, or Ship mode where the plugin says it applies, drops the wait, not the machine gates; `--manual` keeps it"}
-      - {id: ship, kind: step, mode: extend, what: "Phase 6 — commit and push, verify it live, audit the knowledge, close, point to what is next, or start it with `--chain`"}
+      - {id: ship, kind: step, mode: extend, what: "Phase 6 — commit and push, or, where the project ships through pull or merge requests, open them and wait for the merge; verify it live, audit the knowledge, close, point to what is next, or start it with `--chain`. A team's own way of shipping — the tool that opens a request, branch names, titles, commit format, whether the run may merge — goes in a `before: ship` section"}
       - id: missing-tools
         kind: rule
         mode: locked
@@ -75,7 +75,7 @@ A ref like `LA-12` is the task to work. No ref ⇒ **ask**. Never pick a task yo
 
 - `--plan` ⇒ turns **STOP-2 on**: show the plan and wait for approval before writing code. Without it, and with no customisation default turning STOP-2 on, write the plan to Lorvel and carry on.
 - `--no-plan` ⇒ turns **STOP-2 off** for this run, even where this repository's customisation turns it on by default. Typed together with `--plan`, STOP-2 stays **on** — say so in one line.
-- `--auto` ⇒ turns **STOP-3 off**: gates green means commit, push and go on to phase 6 without waiting for the hand-over to be approved. It drops the wait, not the hand-over: the user still sees it before phase 6 begins.
+- `--auto` ⇒ turns **STOP-3 off**: gates green means commit, push and go on to phase 6 without waiting for the hand-over to be approved. It drops the wait, not the hand-over: the user still sees it before phase 6 begins. A pull or merge request it opens still waits for its merge, as `reference/shipping.md` says.
 - `--manual` ⇒ keeps **STOP-3 on** for this run, whatever the task's Ship mode. Typed together with `--auto`, STOP-3 stays **on** — say so in one line.
 - `--chain` ⇒ once this run closes a subtask, it **starts this command on the next one** instead of handing the user its command, as phase 6 step 7 says; typed on a parent, it starts on the first open subtask, as the subtask guard of phase 0 says. *Chain*, below, says what that changes and what it never does.
 - Independent otherwise, and they combine. Either order around the ref.
@@ -125,7 +125,7 @@ Nothing to judge from — a bare title, an empty body — ⇒ fall back to the l
 |---|---|---|---|
 | **STOP-1** | end of phase 1 | **always** | Anything still unclear ⇒ **ask the user**, do not infer and code on. |
 | **STOP-2** | end of phase 2 | **with `--plan`**, or by a customisation default; `--no-plan` alone turns it off | Show the plan, wait for approval, then write it and start coding. |
-| **STOP-3** | end of phase 5 | **unless `--auto`**, or Ship mode where the plugin says it applies; **always with `--manual`** | **Do not commit, push or start phase 6 on your own.** Show the hand-over — the diff, and what the task wrote elsewhere as its product — and wait, **even with nothing to commit**. Approval ("commit it", "ok push") ⇒ commit and push what there is, then carry straight on to phase 6. |
+| **STOP-3** | end of phase 5 | **unless `--auto`**, or Ship mode where the plugin says it applies; **always with `--manual`** | **Do not commit, push or start phase 6 on your own.** Show the hand-over — the diff, and what the task wrote elsewhere as its product — and wait, **even with nothing to commit**. Approval ("commit it", "ok push") ⇒ commit and push what there is — a branch and its request, where the project ships that way — then carry straight on to phase 6. |
 
 **No flag turns STOP-1 off**, and "this task is small" is not a reason to skip it. Skipping plan approval or diff approval does **not** carry over into skipping STOP-1 — wherever something is genuinely unclear you still ask. That is the valve that stops "run straight through" from becoming "guess".
 
@@ -161,14 +161,15 @@ Read this project's status vocabulary from `task_authoring_guide` before you rea
 | Sign | Enter at |
 |---|---|
 | A def meaning "code done, not yet live", log has no commit | STOP-3 — ask whether it was approved |
-| Same def, already committed and pushed | Phase 6 step 2 |
+| Same def, pushed where the project ships from, or its pull or merge request merged | Phase 6 step 2 |
+| Same def, the log names a pull or merge request not merged yet | The wait for the merge, `reference/shipping.md` |
 | Same def, evidence of it running live already logged | Phase 6 step 4 |
 | `todo` — the task already has a plan | Phase 1; phase 2 keeps that plan |
 | `in_progress` — no log, or only the entry that created the task | Phase 1 |
 | `in_progress` — plan settled, nothing logged about implementing | Phase 3 |
 | `in_progress` — implementation logged part-way | Phase 3, read the log for how far |
 | `in_progress`, log shows a hand-over and no commit — project has no such def | STOP-3 — ask whether it was approved |
-| `in_progress`, log shows a commit — project has no such def | Phase 6, at the first step the log does not already cover |
+| `in_progress`, log shows a commit — project has no such def | Phase 6, at the first step the log does not already cover; a request not merged yet ⇒ the wait for the merge |
 
 The last two rows matter for projects whose vocabulary is just the four categories: with no def for *code done, not yet live*, shipped work sits in `in_progress` looking exactly like unstarted work. The log is what tells them apart — read it before deciding you are at phase 1.
 
@@ -187,7 +188,7 @@ ones you skipped past.
 | **3** Implement | Build it, log as you go, run this repo's own gates. | `reference/building.md` |
 | **4** Review | A review pass, every gate again, then — once, never before the review — any check of the checks the plan or the project's knowledge asks for: a run that breaks the code, or puts the old code back, to see a check go red. | *(same file)* |
 | **5** Hand over | Files changed by repo and what the task wrote elsewhere, move to *code done, not yet live*. Ends at **STOP-3**, even with nothing to commit. | *(same file)* |
-| **6** Ship, verify, close | Push in dependency order, prove it live, audit the knowledge, close on evidence, point to what is next — or, with `--chain`, start it. | `reference/shipping.md` |
+| **6** Ship, verify, close | Push or get pull or merge requests merged, in dependency order, prove it live, audit the knowledge, close on evidence, point to what is next — or, with `--chain`, start it. | `reference/shipping.md` |
 
 Paths are relative to `${CLAUDE_SKILL_DIR}`. If a file is missing, say so and stop — do not
 reconstruct the phase from memory.

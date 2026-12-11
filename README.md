@@ -69,6 +69,16 @@ keeps the wait for one run whatever the task's mode, and wins over `--auto` type
 A task whose parent is Manual is held at Manual. Typed for a run, `--auto` still works on a
 Manual task.
 
+A project that ships through pull or merge requests — its customisation or its knowledge says so —
+has its change made on a branch, and `/lorvel:task-work` opens the request instead of pushing the
+default branch. A person merges it: the run then waits, with the task still code done, not yet
+live, and goes on to prove the change live once you say it is merged, or once you tell it to merge,
+which it does with the checks a push has. `--auto` and Ship mode drop the wait before the request
+is opened, not the wait for the merge; only the project's customisation can let a run merge on its
+own, and a merge that something refuses, such as a permission prompt, is never routed around.
+Which tool opens the request, how branches and titles are named and whether the run may merge
+are the project's to write, in a `before: ship` section.
+
 `--chain` works the subtasks of a task one after another without your typing each command.
 Typed on a subtask — `/lorvel:task-work LA-13 --chain` — it has `/lorvel:task-work` start the
 next open subtask itself once that one closes, in the order the parent's plan or its list of
@@ -232,7 +242,8 @@ Run the linter with its fix option before the review.
 
 ## before: ship
 
-Follow the release checklist in `docs/RELEASE.md`.
+Ship through a merge request on GitLab, opened with `glab`: cut the branch from
+`origin/main` as `<task ref>-<short slug>`, and title the request `<task ref>: <task title>`.
 ```
 
 Those settings are `/lorvel:task-work`'s, and `/lorvel:task-split` has one of its own, below; `/lorvel:task-create` has none yet.
@@ -562,14 +573,17 @@ command body, so they describe what it should do rather than what it happens to
 do.
 
 `plugins/lorvel/evaluations/task-work.json` does the same for `/lorvel:task-work`,
-but only for eight parts of it: the customisation that came with `.lorvel/`, how
+but only for nine parts of it: the customisation that came with `.lorvel/`, how
 the command gets to a plan, where it puts a check of the checks when a task's
 plan or the project asks for one — a run that breaks the code on purpose, or puts
 back the code from before the change, to see whether a check goes red — where a run
 whose work changes no file stops, where the hand-over goes with `--auto` — to you,
 in chat, before anything of phase 6 — when Ship mode lets a run ship without `--auto`,
 who may start it, with where a run nobody
-can answer stops, and how `--chain` starts the next subtask and where it stops. The rest of the command — how it commits, pushes and proves the
+can answer stops, how `--chain` starts the next subtask and where it stops, and how a
+project that ships through pull or merge requests gets its change merged — on a branch,
+with the run waiting for a person to merge unless you, or the project's customisation,
+say it merges. The rest of the command — how it pushes to a default branch and proves the
 change live — still has no written criteria, which is worth saying plainly rather
 than leaving to be inferred.
 

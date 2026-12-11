@@ -10,6 +10,7 @@ Read this before phase 1. The stop gates that end these phases are stated in `SK
 
 - Read everything the planning method lists.
 - Pull it together: what you understand, which files this will touch, what is still unclear.
+- **How the change will ship is read here too.** A project that ships through pull or merge requests — the loader's output says so, in any of its sections, or a knowledge unit does — needs a way to open them: the tool, and the form the project wants. Nothing names the tool ⇒ that is a question for STOP-1; a form nobody names takes the defaults of `building.md`, and is no question. Nothing says the project ships that way ⇒ it ships as it always has, by a push where it ships from, and there is nothing to ask.
 
 → **STOP-1**: if you have questions, ask them and wait. Phase 0 ran the loader and no message of yours has carried its **Customisation** list yet ⇒ the message that ends phase 1 opens with it, as `SKILL.md` says — your questions, or with none, the plan. Ask them the way the planning method says, and ask more than it requires: this command goes on to build, so nothing still unclear is left for the plan to carry. What a plan the task already has leaves open, or gets wrong, is asked here too. Nobody who can answer reads your reply ⇒ end the command here with those questions, as *No one to ask* in `SKILL.md` says.
 

@@ -141,6 +141,9 @@ modes=$(sed -n '/^## Modes$/,/^## Changing/p' "$root/plugins/lorvel/ids.md" | gr
 is "show: the modes are quoted from ids.md" [ "$(printf '%s\n' "$got" | awk '/^What the modes mean/ { m = 1; next } /^Where a section runs/ { m = 0 } m')" = "$modes" ]
 is "show: where a section runs, as the loader says it" [ "$(printf '%s\n' "$got" | grep '^Where a section runs: ')" = "Where a section runs: before: as that step starts, after: once it is done, replace: in its place, skip: not at all; an after: on the last step runs before the closing report, which stays last. A gate keeps its place when it is off, and one that sits in more than one step runs its sections in each." ]
 is "show: a file only tightens" [ "$(printf '%s\n' "$got" | grep -c '^A file only tightens: defaults.plan: false and defaults.auto are refused\.')" = 1 ]
+# Where a team puts its own way of shipping through pull or merge requests: task-customize tells it
+# through this line alone, so the line has to keep saying it.
+is "show: ship names before: ship for pull and merge requests" [ "$(printf '%s\n' "$got" | grep '^- ship (extend: ' | grep -c 'pull or merge requests.*goes in a `before: ship` section')" = 1 ]
 
 input "$d"
 run show task-create

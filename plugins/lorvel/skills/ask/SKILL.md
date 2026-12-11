@@ -43,8 +43,8 @@ Consult all three, in this order, and use what bears on the question.
 
 Start with the repository the question is about. Where it has an agent instructions file that is not already in your context, read that first, then the code the question touches.
 
-- **Several repositories side by side** in the working folder ⇒ read another one only where the question, or a unit or task you have just read, points to it, and say which repositories you read. Which repository the question is about is not clear ⇒ ask; as a subagent, see *No one to ask*.
-- **No code to read** — the session is outside any repository, or the code the question is about is not in the repositories here ⇒ do not stop, and do not clone, fetch or browse to reach it: answer from the units and the tasks, and say the code was not read.
+- **Another repository** — only where the question, or a unit or task you have just read, points to one: a service or a repository it names that this one is not — a service counts, since its code is a repository too. Then look for it among the repositories side by side in the working folder, or in the folder that holds this repository, and, where it is there, read in it the code the answer needs: a repository that is there is never left "not read", and none is called missing before you have looked. Search each repository on its own, never all of them at once, and say which repositories you read. Nothing points beyond the repository the question is about ⇒ stay inside it: do not list or search the folder around it. Which repository the question is about is not clear ⇒ ask; as a subagent, see *No one to ask*.
+- **No code to read** — the session is outside any repository, or the code the question is about is in none of the repositories you can reach as above ⇒ do not stop, and go no further for it: outside any repository, do not list or search beyond the working folder, and never clone, fetch or go to the web for it. Answer from the units and the tasks, and say the code was not read.
 
 Open no file in a `.lorvel/` folder: what is there is written for other commands, and reaches a model only through the loader they run.
 
@@ -54,7 +54,7 @@ Before you write the answer, list what the units say about behaviour that the an
 
 - **They agree** ⇒ use it, citing both.
 - **They disagree** ⇒ say so in the answer: what each says, the unit's link, the file's path, and which side looks wrong — a unit gone stale, or code that breaks a rule the unit records — and what fixing it would mean. Leave the fix to the user.
-- **Not in the code you can read** — the code is outside the repositories here, or the behaviour lives in configuration, a deploy or another service ⇒ give it as the unit's claim — "according to <unit>, not checked in the code" — never as how the system behaves, base no advice on it, and do not call the unit wrong. Code in the repositories here is never "not checked": read it.
+- **Not in the code you can read** — the code is outside the repositories here, or the behaviour lives in configuration, a deploy or another service whose repository is not here ⇒ give it as the unit's claim — "according to <unit>, not checked in the code" — never as how the system behaves, base no advice on it, and do not call the unit wrong. Code in the repositories here is never "not checked": read it.
 
 Never hand on a unit's claim about behaviour as fact without having found it in the code. Read your draft once before you send it: every sentence that says what the system does, or what anything outside it relies on, names the file that shows it or says it was not checked — a unit's link alone does neither.
 
@@ -63,7 +63,7 @@ Never hand on a unit's claim about behaviour as fact without having found it in 
 - **The answer first**, then what supports it.
 - **Every claim carries its source**: a unit as `[title](url)`, a task as `[ref](url)` — take `url` from the response; `lorvel://` opens nothing in chat — and a file as its path.
 - **A question about a change** ⇒ add what it would touch: the code, the units that bind it, the open or dropped tasks about it, and the units that would need updating once it is built.
-- **Say what you did not read**: a source that was missing, a repository a source pointed to that you did not open.
+- **Say what you did not read**: a source that was missing, a repository a source pointed to that is not there.
 - **Work comes out of the answer**, the tasks were read and none open covers it, and a person reads your reply ⇒ end with one line they can type: `/lorvel:task-create` followed by a one-sentence description of that work. A dropped task gave that work up ⇒ name it before the line, with its reason or that none is recorded. Nothing to do, or an open task already doing it ⇒ no such line; point to that task instead.
 
 ## Missing tools

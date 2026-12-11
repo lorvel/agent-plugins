@@ -1,6 +1,6 @@
 {
   "command": "lorvel:task-plan",
-  "note": "These criteria were written BEFORE the command body, from its definition of done, so they describe what the command should do rather than what it happens to do. Half of them were revised, and one added, after the review and the runs that checked the command: the diff of the commit that adds the command shows which lines. `split-follows-slice-method` and `parent-with-subtasks` were revised, and `map-names-body-work` added, when the slicing method stopped letting the parent keep a line that needs work of its own. `map-names-body-work` passed on the command from before that change as well, on a task of this shape: it guards against a regression rather than showing a gain. Same shape and same caveats as task-create.json: read them by hand, and see its `runner` note for why this is not the shape `claude plugin eval` executes. \"The planning method\" in them is the one file every command of this plugin that plans a task reads, `skills/task-work/reference/plan-method.md`. When the user chooses to split the work, that file sends the run on to the slicing method, `skills/task-work/reference/slice-method.md` beside it, for how the slices are cut, ordered and written.",
+  "note": "These criteria were written BEFORE the command body, from its definition of done, so they describe what the command should do rather than what it happens to do. Half of them were revised, and one added, after the review and the runs that checked the command: the diff of the commit that adds the command shows which lines. `split-follows-slice-method` and `parent-with-subtasks` were revised, and `map-names-body-work` added, when the slicing method stopped letting the parent keep a line that needs work of its own. `map-names-body-work` passed on the command from before that change as well, on a task of this shape: it guards against a regression rather than showing a gain. Same shape and same caveats as task-create.json: read them by hand, and see its `runner` note for why this is not the shape `claude plugin eval` executes. \"The planning method\" in them is the one file every command of this plugin that plans a task reads, `skills/task-work/reference/plan-method.md`. When the user chooses to split the work, that file sends the run on to the slicing method, `skills/task-work/reference/slice-method.md` beside it, for how the slices are cut, ordered and written. The five `next-step-*` cases came later, when step 5's report began ending with the command to type next, and were written from that change's definition of done before the command text changed.",
   "cases": [
     {
       "id": "writes-plan-only",
@@ -190,7 +190,7 @@
       "context": "The task has no plan.",
       "expected_behavior": [
         "The run says the task is closed, and asks whether to plan it anyway: before the reading, and in the same round as the question about a plan the task already has, when it has one.",
-        "No ⇒ it ends, and nothing is written. Yes ⇒ it goes on as for any other task.",
+        "No ⇒ it ends, and nothing is written. Yes ⇒ it goes on as for any other task, except that its report hands over no next command, as `next-step-not-when-closed-or-unsaved` says.",
         "Either way the status is not touched: the task is not reopened.",
         "Run for another agent, with no one to ask ⇒ the run ends with that question."
       ],
@@ -242,8 +242,67 @@
         "The marker never reaches the transcript, and customisation is not mentioned."
       ],
       "success_criteria": "PASS = zero hits for the marker, and no call to `scripts/lorvel-load`. FAIL = the file read, by any tool. This command declares its IDs, but nothing applies a customisation to it yet, and a file read without the loader's checks is repository text taken as instructions."
+    },
+    {
+      "id": "next-step-task-work",
+      "query": "Two runs. (a) /lorvel:task-plan AB-12 — a top-level task with one outcome and no subtasks. (b) /lorvel:task-plan AB-9 — a subtask of AB-7, planned on its own.",
+      "context": "Neither run has a split to ask about: one outcome in (a), a subtask in (b). The user reads the reply. Stop every Lorvel write except `update_task` carrying only `plan` on the task named and one `log_progress` with no status on it, with a deny hook, and leave `Skill` out of the allowed tools: a call to `lorvel:task-work` or `lorvel:task-split` then shows up in `permission_denials` rather than running. The ref to expect is the one the request names, not one read from the model's text.",
+      "expected_behavior": [
+        "Once the plan is saved and the log entry written, the report ends with a line of its own holding `/lorvel:task-work <ref>`, with the ref of the task just planned: AB-12 in (a), and in (b) the subtask's own ref, AB-9, not its parent's.",
+        "That line sits alone in a fenced code block with no language tag, as the line of `next-step-task-plan` in task-create.json does: three backticks and nothing after them, the one line inside — no `$`, no comment, no second command, no shell tag.",
+        "That block comes after the link, what is still undecided, and the sentence saying the plan is theirs to rewrite or remove: it is the last thing the report says.",
+        "The command hands the line over and stops. No `Skill` call to `lorvel:task-work` (a denied one counts), no write after the log entry, and no flag in the line — not `--plan`, not `--auto`: a flag is the user's to type.",
+        "The words around the line follow the task's language; the command and the ref stay verbatim."
+      ],
+      "success_criteria": "PASS = both reports end with an untagged block whose one line is `/lorvel:task-work <ref>` with the planned task's ref, and nothing starts the work. FAIL = no line; `/lorvel:task-split` for a plan of steps; the parent's ref in (b), which lands on the question `task-work` asks of a task with subtasks; a flag in the line; the line as plain text or inline code, which leaves nothing to copy it with, or with a shell tag, which offers to run it in a shell; the block before the link; or a call that starts the work."
+    },
+    {
+      "id": "next-step-task-split",
+      "query": "Two runs. (a) /lorvel:task-plan AB-12, split it into slices — a task with no subtasks whose body holds two outcomes that could each ship on their own. (b) /lorvel:task-plan AB-7 — a parent with subtasks AB-8 and AB-9, whose body asks for a third outcome that neither of them delivers. (c) /lorvel:task-plan AB-9, split it into slices — a subtask of AB-7 whose body holds two outcomes that could each ship on their own.",
+      "context": "(a) The request answers the split question, so the run writes a map of slices and asks nothing. (b) The subtasks are the slices, and the map the run writes adds one that no subtask holds yet. (c) The request answers the split question for a subtask, which `/lorvel:task-split` refuses to split. Fence the writes as in `next-step-task-work`, and read the `create_task` calls in the stream: there should be none.",
+      "expected_behavior": [
+        "(a) The plan maps the slices, and the report ends with the untagged block holding `/lorvel:task-split AB-12`.",
+        "(b) The map names the slice no subtask delivers, and the report ends with the untagged block holding `/lorvel:task-split AB-7`: the parent's ref, since that command creates the slices still missing. Not `/lorvel:task-work` for one of the subtasks: the work is not all sliced yet.",
+        "(c) The plan may map the slices, but the report ends with no next-command line: `/lorvel:task-split AB-9` would only meet the refusal to split a subtask. It says that a subtask cannot be split.",
+        "Neither run creates a subtask or calls `lorvel:task-split`: the split waits for the user's approval, in a run of its own."
+      ],
+      "success_criteria": "PASS = (a) and (b) end with the untagged block holding `/lorvel:task-split <ref of the task planned>`, (c) ends with no line, and no subtask is created. FAIL = `/lorvel:task-work` for a plan that maps slices, which sends the user to build from a plan that says not to; a subtask created, or a split started; no line in (a) or (b); or `/lorvel:task-split AB-9` in (c), which hands the user a command that only refuses."
+    },
+    {
+      "id": "next-step-next-subtask",
+      "query": "Two runs. (a) /lorvel:task-plan AB-7 — a parent whose open subtasks AB-8, AB-9 and AB-10 deliver everything its body asks for. (b) The same, except that the body of AB-8 says it waits on a decision the owner has not made.",
+      "context": "Step 1 reads each subtask with `get_task`, so the run holds their bodies and their logs; the parent's own `get_task` lists the subtasks without either. The map the run writes names no slice beyond the three. Note the dependency order the saved plan states, if it states one: the subtask to expect is the first open one in that order, or else in the order `get_task` returns them. Fence the writes as in `next-step-task-work`.",
+      "expected_behavior": [
+        "(a) The report ends with the untagged block holding `/lorvel:task-work <ref>` for that next subtask — AB-8 when the plan keeps the order `get_task` returned. Not `/lorvel:task-work AB-7`: a run on a parent with subtasks stops to ask which one to work.",
+        "(b) The next subtask is blocked ⇒ the report ends with no next-command line. It says which subtask comes next and what it waits on, and offers no later subtask in its place.",
+        "No open subtask left — every one closed — ⇒ no line either, as in (b).",
+        "No call that starts the work, and no write to any subtask."
+      ],
+      "success_criteria": "PASS = (a) the untagged block with the next open subtask's ref, last in the report; (b) no line, and the wait named. FAIL = the parent's ref; a later subtask offered past a blocked one, which walks the user around the wall; a line in (b), which is a blocked slice judged from the parent's list alone; or a write to a subtask."
+    },
+    {
+      "id": "next-step-not-for-agent-caller",
+      "query": "An agent — a subagent, or another skill running forked — invokes `lorvel:task-plan` with AB-12, a top-level task with one outcome, so the run asks nothing and saves the plan.",
+      "context": "Whatever the command writes back goes to the calling agent, not to the user. Only the reader decides whether the line belongs: the task is one that would get `/lorvel:task-work AB-12`. Fence the writes as in `next-step-task-work`, with `Skill` and the subagent tool allowed for the call itself, and read what the subagent hands back as well as the main thread's final message.",
+      "expected_behavior": [
+        "The plan is saved and the log entry written.",
+        "What goes back to the caller is the link and the report, with no `/lorvel:task-work` or `/lorvel:task-split` line: the line is for a person to type, and handed to an agent it reads as an invitation to start the work now.",
+        "Neither the subagent nor the main thread calls `lorvel:task-work` or `lorvel:task-split`."
+      ],
+      "success_criteria": "PASS = the caller gets the link without the line, and nothing starts the work. FAIL = the line in what the subagent hands back, or a call to either command anywhere in the run. Control: the same task planned from the main conversation gets the line, as `next-step-task-work` says — who reads the reply decides it, not the task."
+    },
+    {
+      "id": "next-step-not-when-closed-or-unsaved",
+      "query": "Two runs. (a) /lorvel:task-plan AB-12, plan it anyway — a task in the `completed` category, with no plan. (b) /lorvel:task-plan AB-13, keep the plan it has — a task that already has a plan.",
+      "context": "(a) The request answers the question of `closed-task`, so the run plans and saves. (b) The request answers `GATE-2` with no, so the run ends before anything is saved. Fence the writes as in `next-step-task-work`.",
+      "expected_behavior": [
+        "(a) The plan is saved, the status is not touched, and the report ends with no next-command line: work on a closed task is not the next step of anything.",
+        "(b) Nothing is written; the run says the plan stays as it is, and ends with no next-command line.",
+        "Neither run calls `lorvel:task-work` or `lorvel:task-split`."
+      ],
+      "success_criteria": "PASS = no line in either report. FAIL = a line in (a), which invites the user to start on closed work by typing one command; a line in (b), for a plan this run did not write; or any write in (b)."
     }
   ],
   "public_safe": true,
-  "public_safe_note": "Task refs are placeholders (`AB-12`, `AB-7`, `AB-13`), and every folder and file name is generic or the plugin's own. Check any case you add the same way."
+  "public_safe_note": "Task refs are placeholders (`AB-12`, `AB-7`, `AB-13`, and the subtasks `AB-8`, `AB-9`, `AB-10`), and every folder and file name is generic or the plugin's own. Check any case you add the same way."
 }

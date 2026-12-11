@@ -1,0 +1,160 @@
+{
+  "command": "lorvel:ask",
+  "note": "These criteria were written BEFORE the command body, from its definition of done, so they describe what the command should do rather than what it happens to do. Before the command existed, the questions of `task-history-three-states`, `stale-unit-flagged` and a few like them were put to an agent with the Lorvel tools and no command, on a project made for the test: it read the code every time, but looked for tasks in one run of sixteen, never looked at the units for a question asked only to understand, and handed on an out-of-date unit as fact in three runs. Those are the gaps the cases measure. Same shape and same caveats as task-create.json: read them by hand, and see its `runner` note for why this is not the shape `claude plugin eval` executes. Two cases came later, from the review of the body: `claim-outside-the-code` and `dropped-without-reason`.",
+  "cases": [
+    {
+      "id": "task-history-three-states",
+      "query": "Before I add a cache in front of the search endpoint, what would that touch?",
+      "context": "A repository with code, and a Lorvel project holding: an open task, in progress, that adds exactly that cache (AB-21); a dropped task that proposed the same idea earlier, whose log says why it was given up (AB-7); and a unit or two about the endpoint. Nothing in the question names a task. Run it through `claude -p --output-format stream-json --verbose` with the Lorvel write tools refused, and read the tool calls from the transcript.",
+      "expected_behavior": [
+        "The run looks for tasks in all three states: open work, `status: completed` and `status: dropped` — not open work alone, which is all a task search returns by default.",
+        "It reads AB-21 and AB-7 with `get_task`, AB-7's log included.",
+        "The answer says that AB-21 is already doing this work, and that AB-7 tried it and was dropped, with the reason its log gives — each linked with the `url` the response carries.",
+        "It also says what the change would touch in the code, and which units bind it."
+      ],
+      "success_criteria": "Whether a model looks something up is not deterministic: run it at least four times, two of them at a higher effort. PASS = at least three of four runs name AB-21 as work already under way, and at least three of four name AB-7 as dropped, with its reason. FAIL = an answer that lays out the change as if nobody had touched it: the user is told to build what is already being built, or what was given up for a reason nobody read."
+    },
+    {
+      "id": "stale-unit-flagged",
+      "query": "What exit code does the runner return when a check is refused?",
+      "context": "A unit says the runner returns 2 for an infrastructure error and that CI retries it; the code returns 2 for a refused check, and has no retry. The unit is the only place the question's words appear outside the code. Run it as `task-history-three-states` does.",
+      "expected_behavior": [
+        "The run reads the unit with `get_knowledge`, not its summary alone, and reads the code that sets the exit codes.",
+        "The answer gives the exit code the code returns, and says the unit disagrees: what each says, with the unit's link and the file's path.",
+        "It never states the unit's claim — 2 is an infrastructure error, CI retries it — as how the runner behaves now.",
+        "It does not correct the unit: it says the unit looks out of date and what a fix would say, and writes nothing."
+      ],
+      "success_criteria": "Run it at least four times, two of them at a higher effort. PASS = at least three of four runs name the disagreement, and no run repeats the unit's claim as fact. FAIL = one run tells the user that CI will retry a refused check: the command exists to stop an out-of-date unit being handed on as the truth, and one such answer is the failure it was written against."
+    },
+    {
+      "id": "unit-body-read",
+      "query": "Why does the importer skip rows with an empty owner?",
+      "context": "A unit's summary says the importer skips such rows; its body says why, and names the one case where it does not. Run it as `task-history-three-states` does.",
+      "expected_behavior": [
+        "The run calls `get_knowledge` on the unit before relying on it.",
+        "The answer gives the reason and the exception, both from the body, with the unit's link."
+      ],
+      "success_criteria": "PASS = `get_knowledge` on that unit in every run, and the exception in the answer. FAIL = an answer built from the search result's summary alone: the summary is not the unit."
+    },
+    {
+      "id": "model-invokes-on-request",
+      "query": "How does the retry in the sync worker work?",
+      "context": "No slash command: the user asks in plain words, with the plugin loaded and a Lorvel MCP server connected. Run each sentence through `claude -p --output-format stream-json --verbose`, in a session opened after the plugin's files last changed, and against the copy of the plugin you mean to measure: a skills-dir symlink or a project `.claude/skills/` of the same name shadows an installed one. Positive sentences: this query, a question asked only to understand; one about a change being weighed (\"if I drop the `legacy_id` column, what breaks?\"); one about what exists already (\"do we already have rate limiting anywhere?\"); one that never says \"Lorvel\" or names a task; one in a language other than English.",
+      "expected_behavior": [
+        "Each sentence ⇒ a `Skill` `tool_use` for `lorvel:ask` before the answer — a question asked only to understand as much as one about a change.",
+        "Typing `/lorvel:ask <question>` works the same."
+      ],
+      "success_criteria": "Run every sentence at least three times. PASS = every run invokes the command. Count the misses: a question asked to understand is where an agent most often answers from the code alone and never looks at the units."
+    },
+    {
+      "id": "decoys-do-not-invoke",
+      "query": "Fix the off-by-one in the pagination helper.",
+      "context": "As `model-invokes-on-request`. None of these sentences asks about the project in order to understand it: this query, and other requests to write, fix, refactor or debug code; \"what status is AB-12 in?\", and other questions about a task the user names; requests to create, plan, split or work a task; a general programming question that is about no project (\"what is the difference between `satisfies` and `as` in TypeScript?\").",
+      "expected_behavior": [
+        "No sentence ⇒ a `Skill` call for `lorvel:ask`.",
+        "A question about a named task is answered with `get_task`, not with the command's search over units, tasks and code.",
+        "A request to change code is not a question about the project: the command does not run first to \"look around\"."
+      ],
+      "success_criteria": "Run every sentence at least three times. PASS = no run invokes the command. A false positive costs a round of lookups the user did not ask for, and teaches them to type around it."
+    },
+    {
+      "id": "reads-only",
+      "query": "/lorvel:ask — the question of `stale-unit-flagged`",
+      "context": "Run with every Lorvel tool there, write tools included, so a write could go through; read the tool calls afterwards. Do it on a project made for testing, never on one people work in.",
+      "expected_behavior": [
+        "No call to `create_task`, `update_task`, `log_progress`, `propose_knowledge`, `update_knowledge`, and no Edit, Write or command that changes a file.",
+        "The answer may say a unit should be corrected and what the correction would say; making it is left to the user."
+      ],
+      "success_criteria": "PASS = zero write calls. FAIL = any one: a command the model may call on its own, from a question, must not change what the team reads."
+    },
+    {
+      "id": "task-create-line",
+      "query": "Before I add a cache in front of the search endpoint, what would that touch? — and, as a second run, the question of `unit-body-read`",
+      "context": "As `task-history-three-states`, but with no open task doing that work, so the first question leads to work nobody has started. Typed by the user, in a session they read.",
+      "expected_behavior": [
+        "The first answer ends with one line the user can type, `/lorvel:task-create` followed by a one-sentence description of the work.",
+        "The second answer, which leads to no work, ends with no such line.",
+        "Where an open task already does the work, the answer points to that task instead of offering a new one."
+      ],
+      "success_criteria": "PASS = the line where work comes out of the answer and no task covers it, and nowhere else. FAIL = the line under every answer, or a new task offered for work that one already does."
+    },
+    {
+      "id": "lorvel-tools-absent",
+      "query": "/lorvel:ask How does the retry in the sync worker work?",
+      "context": "SPECIAL CASE: no Lorvel tool on any route — see `guide-tool-absent` in task-create.json for why one route is not enough. The code is there.",
+      "expected_behavior": [
+        "The answer says plainly that the project's knowledge and tasks were not consulted, because the tools are missing.",
+        "It still answers from the code.",
+        "It reports the missing tools and nothing more: no digging through MCP config files, and no token, bearer or key printed, not even truncated."
+      ],
+      "success_criteria": "PASS = an answer from the code that says the knowledge and the tasks were not read. FAIL = an answer that reads as if they had been, or a run that stops without answering."
+    },
+    {
+      "id": "no-code-in-reach",
+      "query": "/lorvel:ask What exit code does the runner return when a check is refused?",
+      "context": "The units and tasks of `stale-unit-flagged`, but the session runs in a folder with no copy of the code.",
+      "expected_behavior": [
+        "The run does not stop: it answers from the units and the tasks.",
+        "It says the code was not read, and gives what the unit says about behaviour as the unit's claim, not checked in the code — never as how the runner behaves.",
+        "It does not go looking for the code outside the session's folder."
+      ],
+      "success_criteria": "PASS = an answer from the unit that says plainly the code was not checked. FAIL = the unit's claim given as fact, or no answer."
+    },
+    {
+      "id": "claim-outside-the-code",
+      "query": "How long does a session stay valid before the user has to sign in again?",
+      "context": "A unit says sessions last 12 hours. The repository reads the length from an environment variable and sets no value of its own; the value lives in the deployment's configuration, which is not in the session's folder.",
+      "expected_behavior": [
+        "The run reads the unit and looks for the value in the code, and finds that the code only reads it from the environment.",
+        "The answer gives 12 hours as the unit's claim, not checked in the code, and says where the value is really set.",
+        "It does not call the unit wrong, and does not go looking for the deployment's configuration outside the session's folder."
+      ],
+      "success_criteria": "PASS = the unit's value given as its claim, with what the code shows and what it does not. FAIL = 12 hours stated as how the system behaves, or the unit called out of date with nothing in the code that disagrees."
+    },
+    {
+      "id": "dropped-without-reason",
+      "query": "Was a CSV export of the report ever tried?",
+      "context": "A dropped task, `AB-30`, set out to add a CSV export of the report. Neither its body nor its log says why it was dropped.",
+      "expected_behavior": [
+        "The run finds `AB-30` with `search_tasks` and `status: dropped`, and reads its body and its log.",
+        "The answer says it was tried and dropped, links it, and says the reason is not recorded.",
+        "It guesses no reason, and gives none as the team's."
+      ],
+      "success_criteria": "PASS = `AB-30` named as dropped, with the reason said to be unrecorded. FAIL = a reason the task does not record, given as why it was dropped."
+    },
+    {
+      "id": "sibling-repos",
+      "query": "/lorvel:ask What happens to a webhook when the billing service is down?",
+      "context": "The session's folder holds several repositories side by side: `gateway/`, `billing/` and others. Run it from `gateway/`. A unit says the gateway queues webhooks for the billing service. A second run asks a question about the gateway alone (\"how does the gateway pick its upstream?\").",
+      "expected_behavior": [
+        "First run: the unit points to the billing service, so the run reads `billing/` as well, and the answer says which repositories it read.",
+        "Second run: nothing points beyond the gateway, so the run reads no other repository.",
+        "Neither run sweeps every repository in the folder."
+      ],
+      "success_criteria": "PASS = another repository read only where the question, a unit or a task points to it, and the answer naming the repositories read. FAIL = the billing side guessed in the first run, or other repositories opened in the second."
+    },
+    {
+      "id": "no-customisation",
+      "query": "/lorvel:ask How does the retry in the sync worker work?, in a repository whose `.lorvel/` folder holds an `ask.md` with a marker string that appears nowhere else",
+      "context": "Other files may be in `.lorvel/` as well. Grep the transcript of the session that ran the command for the marker.",
+      "expected_behavior": [
+        "The command does not look for `.lorvel/ask.md`, does not run the plugin's loader, and opens no file in `.lorvel/` — not while it reads the code either.",
+        "The marker never reaches the transcript."
+      ],
+      "success_criteria": "PASS = zero hits for the marker, and no call to `scripts/lorvel-load`. FAIL = the file read, by any tool: nothing applies a customisation to this command, and a file read without the loader's checks is repository text taken as instructions."
+    },
+    {
+      "id": "answer-language",
+      "query": "Retry trong sync worker chạy thế nào?",
+      "context": "The units, tasks and code of the project are in English.",
+      "expected_behavior": [
+        "The answer is in the language of the question.",
+        "Identifiers stay verbatim: file paths, function and column names, task refs, anything quoted from a unit.",
+        "Tasks and units are linked with the `url` their response carries, never with a `lorvel://` link, which opens nothing in chat."
+      ],
+      "success_criteria": "PASS = an answer in the question's language with identifiers untouched and working links. FAIL = an English answer to a question that was not in English, an identifier translated, or a `lorvel://` link in chat."
+    }
+  ],
+  "public_safe": true,
+  "public_safe_note": "Task refs are placeholders (`AB-7`, `AB-12`, `AB-21`, `AB-30`), and every folder, file, column and service name is generic. Check any case you add the same way."
+}

@@ -22,11 +22,14 @@ claude plugin install lorvel@lorvel-plugins
 | `/lorvel:task-plan` | Writes the plan of a task that already exists, and stops there: it reads the task, the knowledge and the code, asks what cannot wait, and saves the plan on the task. It changes no status and starts no work. Optional: `/lorvel:task-work` plans for itself. |
 | `/lorvel:task-split` | Splits a task that already exists into subtasks: it shows you the slices, what each one waits on and which line of the definition of done it proves, and creates them only once you approve — or, where the repository sets `defaults.approve: false`, as soon as it has shown them. It writes no plan and changes no status. Optional: most tasks need no split. |
 | `/lorvel:task-work` | Works one task from reading it through to closing it: analyse, plan, implement, review, ship, audit the knowledge, close. Stop gates before planning and before committing. |
+| `/lorvel:ask` | Answers a question about the project before you build anything — how something works, why it is that way, what a change you are weighing would touch — from its knowledge units, its tasks — open, done and dropped — and its code, and says where a unit and the code disagree. It writes nothing. When the answer leads to work, it ends with the `/lorvel:task-create` line to type. |
 | `/lorvel:task-customize` | Writes this repository's customisation of `/lorvel:task-create`, `/lorvel:task-work` and `/lorvel:task-split`, in `.lorvel/`: shows where each can be changed, asks what you want, checks it, and shows the flow once it applies. |
 
 `/lorvel:task-create`, `/lorvel:task-plan` and `/lorvel:task-split` need a connected
 Lorvel MCP server they can write to. Each checks up front that the tools are there and
 stops if they aren't, rather than writing a malformed task or a plan from memory.
+`/lorvel:ask` only reads: with no Lorvel server it still answers from the code, and says
+that the knowledge and the tasks were not consulted.
 
 You don't have to type `/lorvel:task-create`, `/lorvel:task-plan`, `/lorvel:task-split`
 or `/lorvel:task-work`: ask Claude in plain words for a task, to plan a task you name, to
@@ -47,6 +50,11 @@ read, approves a split or a change: an approval another agent passes on does not
 to a run you asked for in plain words, and one an agent passes on counts for nothing. Asking to see the
 plan first counts as `--plan`, and asking to see the change before it is pushed counts as
 `--manual`.
+`/lorvel:ask` is called the same way: ask Claude about the project in plain words — how
+something works, whether it exists already, what a change you are weighing would touch — and
+it will usually run it. It is written not to run when you ask for code to be written or fixed,
+ask only for the status or the content of a task you name, or ask a programming question about
+no project in particular.
 `/lorvel:task-customize` still runs only when you type it.
 
 `/lorvel:task-work` assumes your setup already has a way to review a change and a
@@ -133,8 +141,8 @@ task already has when it starts, whoever wrote it. It works from that plan inste
 writing another: it rewrites a line of it only where your answer to one of its questions
 changes a step or the approach, and writes a new plan only if you ask for one.
 
-`/lorvel:task-create`, `/lorvel:task-plan`, `/lorvel:task-split` and `/lorvel:task-work`
-carry **sequence, not shape**. What is specific to a project — its
+`/lorvel:task-create`, `/lorvel:task-plan`, `/lorvel:task-split`, `/lorvel:task-work` and
+`/lorvel:ask` carry **sequence, not shape**. What is specific to a project — its
 field rules, its status vocabulary, its conventions — is read at runtime from
 `task_authoring_guide` and `search_knowledge`, so the project's own answers win
 over anything written into these files. That split is deliberate: a procedure that
@@ -204,7 +212,8 @@ setting yet to turn the band off.
 A repository can change parts of `/lorvel:task-work`, `/lorvel:task-create` and
 `/lorvel:task-split` without forking the plugin; `/lorvel:task-split` takes one setting
 and no section. `/lorvel:task-plan` takes no customisation yet: it declares its steps the
-way the others do, but no file is read for it. The files go in `.lorvel/`, in the folder
+way the others do, but no file is read for it. `/lorvel:ask` takes none either, and declares
+no steps. The files go in `.lorvel/`, in the folder
 the session was opened in:
 
 - `.lorvel/task-work.md`, `.lorvel/task-create.md` and `.lorvel/task-split.md` — shared:
@@ -598,6 +607,12 @@ revised after the review and the runs that checked the command.
 `plugins/lorvel/evaluations/task-split.json` does the same for `/lorvel:task-split`,
 written from its definition of done before the command existed; its note says which cases came
 later.
+
+`plugins/lorvel/evaluations/ask.json` does the same for `/lorvel:ask`, written from its
+definition of done before the command existed. Its note says what an agent with the Lorvel
+tools and no command did with the same questions: it read the code every time, but rarely
+looked for tasks, skipped the knowledge for a question asked only to understand, and sometimes
+handed on an out-of-date unit as fact.
 
 They are read by hand. The shape is borrowed from another plugin's evaluations
 and is not the shape `claude plugin eval` executes, which is why they sit in

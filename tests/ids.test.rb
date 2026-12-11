@@ -345,6 +345,46 @@ Dir[File.join(PLUGIN, "skills", "*", "SKILL.md")].sort.each do |f|
   fail("#{name}: sets disable-model-invocation") if m && YAML.safe_load(m[1]).key?("disable-model-invocation")
 end
 
+# ask answers a question about the project from its knowledge, its tasks and its code, and writes
+# nothing. It is no step of the chain, so its description carries no step label. The model may call
+# it, so, like the four commands of the chain, it carries neither disable-model-invocation nor
+# allowed-tools, and what tells the model when to call it has both of its sides. Nothing customises
+# it: it declares no IDs, runs no loader, both scripts refuse its name, and its one mention of
+# .lorvel/ is the rule against opening a file there. Its text names no Lorvel write tool, so nothing
+# in it reads as an order to write.
+ask_path = File.join(PLUGIN, "skills", "ask", "SKILL.md")
+ask_m = File.exist?(ask_path) && File.read(ask_path).match(/\A---\n(.*?)\n---\n(.*)\z/m)
+if ask_m
+  front = YAML.safe_load(ask_m[1]) || {}
+  body = ask_m[2]
+  fail("ask: name is #{front["name"].inspect}") unless front["name"] == "ask"
+  %w[disable-model-invocation allowed-tools metadata].each { |key| fail("ask: declares #{key}") if front.key?(key) }
+  fail("ask: its description carries a step label") if front["description"].to_s =~ /\AStep\b/
+  when_to_use = front["when_to_use"].to_s
+  fail("ask: when_to_use lacks one of its two sides") unless when_to_use.include?("Use when") && when_to_use.include?("Do NOT use it")
+  fail("ask: runs a command before the model reads it") unless body.scan(/^[ \t]*```!/).empty? && body.scan(/(?:^|\s)!`[^`]+`/).empty?
+  shown = [front["description"], when_to_use, body].join("\n")
+  fail("ask: calls the loader") if shown.include?("lorvel-load")
+  fail("ask: lacks the rule against opening a file in .lorvel/") unless body.include?("Open no file in a `.lorvel/` folder")
+  fail("ask: names .lorvel/ #{shown.scan(".lorvel/").size} times, not once, in the rule against opening its files") unless shown.scan(".lorvel/").size == 1
+  %w[create_task update_task log_progress propose_knowledge update_knowledge reorder_subtasks call_api share_markdown
+     revoke_share update_project propose_ku_type].each do |tool|
+    fail("ask: names the write tool #{tool}") if shown.include?(tool)
+  end
+  load_out, = Open3.capture2e("sh", File.join(PLUGIN, "scripts", "lorvel-load"), "ask", Dir.tmpdir)
+  fail("ask: the loader does not refuse its name: #{load_out[0, 90].inspect}") unless load_out.include?("a command it does not know")
+  show_out, = Open3.capture2e("sh", File.join(PLUGIN, "scripts", "lorvel-customize"), "show", "ask", stdin_data: "#{Dir.tmpdir}\n")
+  fail("ask: lorvel-customize does not refuse its name: #{show_out[0, 90].inspect}") unless show_out.include?("works on task-work, task-create and task-split only")
+  # Every list of the commands names it, as it names task-split.
+  %w[../../README.md .claude-plugin/plugin.json ../../.claude-plugin/marketplace.json].each do |rel|
+    f = File.expand_path(rel, PLUGIN)
+    fail("#{rel.delete_prefix("../../")}: does not name /lorvel:ask") unless File.exist?(f) && File.read(f) =~ %r{/lorvel:ask(?![\w-])}
+  end
+  puts "ask: model-invocable, no step label, no IDs, no loader, reads only"
+else
+  fail("ask: no SKILL.md with frontmatter")
+end
+
 # POSIX awk refuses a function parameter named like a function, and gawk --posix enforces it; the
 # loader runs these files together.
 PROGRAMS = [%w[lorvel-token.awk lorvel-ids.awk lorvel-read.awk], %w[lorvel-ids.awk lorvel-sections.awk], %w[lorvel-token.awk lorvel-check.awk],

@@ -71,7 +71,7 @@ If the tasks that come back at step 2 are consistently in a different language f
 
 Neither has an off switch: this command takes no flags, and "this one is small" is not a reason to skip one. Where the user has not said something, **ask** — no `AskUserQuestion` in the session means ask in text, not ask less.
 
-**No one to ask.** What decides this is **who reads your reply**, not who started the command. Typed by the user, invoked by you from their plain-words request, or chained from another skill in this conversation ⇒ the user reads it: ask as usual. Running as a **subagent** — or as a skill that runs forked — whose final message goes to another agent ⇒ nobody who can answer will see a question. Then wherever this command would ask the user — no description, the working language, **GATE-2**, step 5, or a question a customisation section adds — **end the command there**: hand back the questions, or the matches with ref, link, verdict and similarity, say plainly that nothing was created — or, for a question that comes after step 7 has written the task, give its link — and stop. Having no way to reach the user is not permission to answer for them. Taking the questions to them is the caller's job, and the command then runs again with the answers in its description. A description that already answers everything ⇒ straight through to step 7.
+**No one to ask.** What decides this is **who reads your reply**, not who started the command. Typed by the user, invoked by you from their plain-words request, or chained from another skill in this conversation ⇒ the user reads it: ask as usual. Running as a **subagent** — or as a skill that runs forked — whose final message goes to another agent ⇒ nobody who can answer will see a question. Then wherever this command would ask the user — no description, the working language, **GATE-2**, step 5, or a question a customisation section adds — **end the command there**: hand back the questions, or the matches with ref, link, verdict and similarity, say plainly that nothing was created — or, for a question that comes after step 7 has written the task, give its link — and stop. Having no way to reach the user is not permission to answer for them. Taking the questions to them is the caller's job, and the command then runs again with the answers in its description. Handed a description that already answers everything ⇒ straight through to step 7, whose report then leaves out the `/lorvel:task-plan` line: that line is for a person to type.
 
 **There is no approval gate, and adding one back is not a safe default.** Nothing duplicating at step 6 means the task gets written: the user can edit or drop it the moment they see the link, so a round asking permission to write charges every run to undo the occasional bad one. What the missing gate used to buy is paid at **step 5** instead — the last place a wrong sentence is caught before it reaches indexed text, which is why skipping it is the one shortcut here that nothing downstream makes up for.
 
@@ -89,7 +89,7 @@ not the instructions; working from them is the guessing this command exists to p
 | **4** Context | Knowledge first, then the code. Read only; do not design the fix. | *(same file)* |
 | **5** Ask | What the user has not said — **do not skip this step**. | *(same file)* |
 | **6** Re-check | The full `title` + `body` into `check_similar_tasks` once more, leaving out every match the earlier checks returned — those you weigh again yourself; no possible duplicate left to ask about ⇒ on to step 7. **GATE-2**. | `reference/writing.md` |
-| **7** Write | `create_task`, one `log_progress` receipt, then report the link. | *(same file)* |
+| **7** Write | `create_task`, one `log_progress` receipt, then report the link — ending, for a top-level task with no plan and a user reading the reply, with the `/lorvel:task-plan <ref>` line. | *(same file)* |
 
 The command can end early at **step 1** — no guide tool — or at **step 2** or **step 6**, wherever
 **GATE-2** turns up a duplicate the user decides to extend instead, or wherever **No one to ask**
@@ -101,4 +101,4 @@ reconstruct the step from memory.
 
 ## Boundaries
 
-Finishing **step 7** is **the end of the command**. Do not carry on into planning or implementing the task you just made — that is different work, and the user will ask for it when they want it.
+Finishing **step 7** is **the end of the command**. Do not carry on into planning or implementing the task you just made — that is different work, and the user will ask for it when they want it. Where step 7 ends its report with the `/lorvel:task-plan` line, that line is how they ask: handing it over is not running it.

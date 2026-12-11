@@ -49,3 +49,11 @@ Nothing duplicates ⇒ **go straight to step 7. Do not ask permission to write.*
 4. Report back to the user as `[<ref>](<url>)`, taking `url` from the response — do not build the URL yourself. The loader printed lines at step 1 that no round has shown yet ⇒ the report opens with them, as `SKILL.md` says.
 
    They are meeting this text for the first time here, so the report is where a wrong guess still gets caught cheaply. Name in one line what you settled on and what you leaned on: the kind, and anything step 4 turned up that shaped the scope. Then say plainly that it is theirs to change — they can edit the title and body, or drop the task outright — so a sentence you got wrong costs a correction rather than a rewrite.
+
+5. **End the report with the next command**, on a line of its own: `/lorvel:task-plan <ref>`, with the `ref` from the `create_task` response. Planning is the next step of the flow — an optional one, since `/lorvel:task-work` plans for itself — and the line saves the user retyping a ref this run has just printed. Only when all three hold:
+
+   - the task is **top-level**: you passed `create_task` no `parent_id`;
+   - it has **no plan**: you passed `create_task` no `plan`, and no section of this run's customisation saved one;
+   - **the user reads your reply.** Nobody who can answer reads it — *No one to ask* in `SKILL.md` — ⇒ leave the line out: it is for a person to type, and handed to an agent it reads as an invitation to plan the task now.
+
+   Handing over the line is not running it. Do not call `lorvel:task-plan`, and do not plan the task yourself: the run ends here, as *Boundaries* in `SKILL.md` says.

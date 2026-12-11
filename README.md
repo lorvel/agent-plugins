@@ -18,7 +18,7 @@ claude plugin install lorvel@lorvel-plugins
 
 | Command | What it does |
 |---|---|
-| `/lorvel:task-create` | Turns a one-line description into a Lorvel task, checking for duplicates and asking for what's missing before it writes. There is no draft to approve: edit or drop the task if it came out wrong. |
+| `/lorvel:task-create` | Turns a one-line description into a Lorvel task, checking for duplicates and asking for what's missing before it writes. There is no draft to approve: edit or drop the task if it came out wrong. When it creates a top-level task with no plan, its report ends with the `/lorvel:task-plan <ref>` line to type next. |
 | `/lorvel:task-plan` | Writes the plan of a task that already exists, and stops there: it reads the task, the knowledge and the code, asks what cannot wait, and saves the plan on the task. It changes no status and starts no work. Optional: `/lorvel:task-work` plans for itself. |
 | `/lorvel:task-split` | Splits a task that already exists into subtasks: it shows you the slices, what each one waits on and which line of the definition of done it proves, and creates them only once you approve — or, where the repository sets `defaults.approve: false`, as soon as it has shown them. It writes no plan and changes no status. Optional: most tasks need no split. |
 | `/lorvel:task-work` | Works one task from reading it through to closing it: analyse, plan, implement, review, ship, audit the knowledge, close. Stop gates before planning and before committing. |

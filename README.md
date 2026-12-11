@@ -19,7 +19,7 @@ claude plugin install lorvel@lorvel-plugins
 | Command | What it does |
 |---|---|
 | `/lorvel:task-create` | Turns a one-line description into a Lorvel task, checking for duplicates and asking for what's missing before it writes. There is no draft to approve: edit or drop the task if it came out wrong. When it creates a top-level task with no plan, its report ends with the `/lorvel:task-plan <ref>` line to type next. |
-| `/lorvel:task-plan` | Writes the plan of a task that already exists, and stops there: it reads the task, the knowledge and the code, asks what cannot wait, and saves the plan on the task. It changes no status and starts no work. Optional: `/lorvel:task-work` plans for itself. |
+| `/lorvel:task-plan` | Writes the plan of a task that already exists, and stops there: it reads the task, the knowledge and the code, asks what cannot wait, and saves the plan on the task. It changes no status and starts no work. Its report ends with the line to type next: `/lorvel:task-work <ref>`, for the task or for its next subtask, or `/lorvel:task-split <ref>` when the plan maps slices not created yet. Optional: `/lorvel:task-work` plans for itself. |
 | `/lorvel:task-split` | Splits a task that already exists into subtasks: it shows you the slices, what each one waits on and which line of the definition of done it proves, and creates them only once you approve — or, where the repository sets `defaults.approve: false`, as soon as it has shown them. It writes no plan and changes no status. Optional: most tasks need no split. |
 | `/lorvel:task-work` | Works one task from reading it through to closing it: analyse, plan, implement, review, ship, audit the knowledge, close. Stop gates before planning and before committing. |
 | `/lorvel:ask` | Answers a question about the project before you build anything — how something works, why it is that way, what a change you are weighing would touch — from its knowledge units, its tasks — open, done and dropped — and its code, and says where a unit and the code disagree. It writes nothing. When the answer leads to work, it ends with the `/lorvel:task-create` line to type. |
@@ -107,7 +107,11 @@ A task that already has a plan is not overwritten without your yes — the comma
 first, before it reads the knowledge base or the code, because saving a plan replaces the
 one before and nothing keeps the old text. Typed with no task named, it proposes the task
 created last in the same conversation, and plans it only once you say that is the one; when
-the conversation has created none, it asks which task you mean.
+the conversation has created none, it asks which task you mean. Once the plan is saved, the
+report ends with the command to type next, in a block you can copy: `/lorvel:task-work` on
+the task, or on its next open subtask, or `/lorvel:task-split` when the plan maps slices
+still to be created. A next subtask that is blocked gets no command, and neither does a task
+that is already closed, or a run handed back to another agent.
 
 `/lorvel:task-split` turns a task into subtasks, and nothing else: it creates the slices
 you approve, in their order, and writes one entry in the task's log listing them. No
@@ -602,7 +606,8 @@ checked it.
 
 `plugins/lorvel/evaluations/task-plan.json` does the same for `/lorvel:task-plan`. Its
 first version was committed before the command existed; half of its cases were then
-revised after the review and the runs that checked the command.
+revised after the review and the runs that checked the command. Its note says which cases
+came later.
 
 `plugins/lorvel/evaluations/task-split.json` does the same for `/lorvel:task-split`,
 written from its definition of done before the command existed; its note says which cases came

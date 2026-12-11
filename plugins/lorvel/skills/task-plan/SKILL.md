@@ -14,7 +14,7 @@ metadata:
       - {id: read, kind: step, mode: extend, what: "Step 2 — read what the planning method lists; change nothing"}
       - {id: ask, kind: step, mode: locked, what: "Step 3 — ask what cannot wait for the plan"}
       - {id: write, kind: step, mode: extend, what: "Step 4 — write the plan and save it"}
-      - {id: report, kind: step, mode: extend, what: "Step 5 — once the plan is saved: one log entry, the link, stop"}
+      - {id: report, kind: step, mode: extend, what: "Step 5 — once the plan is saved: one log entry, the link, the next command for a person to type, stop"}
       - id: plan-only
         kind: rule
         mode: locked
@@ -53,7 +53,7 @@ No task to read yet — a bare call that has to ask for the ref — ⇒ ask in t
 - **No status moves** — not this task's, not its parent's.
 - **No other task is created or edited.** No subtask either, even when the plan maps slices: `/lorvel:task-split` creates them, once the user approves the split.
 - **No file of the repository is changed.**
-- **No start on the work**: no code, no branch, no commit. Finishing step 5 is the end of the command.
+- **No start on the work**: no code, no branch, no commit. Finishing step 5 is the end of the command. Where step 5 ends its report with the next command, that line is how the user starts the next step: handing it over is not starting it.
 
 And **no approval round**: the user reads the plan once it is saved, and can rewrite or remove it.
 
@@ -67,7 +67,7 @@ And **no approval round**: the user reads the plan once it is saved, and can rew
 
 None of the three has an off switch.
 
-**No one to ask.** What decides this is **who reads your reply**, not who started the command. Typed by the user, invoked by you from their plain-words request, or chained from another skill in this conversation ⇒ the user reads it: ask as usual. Running as a **subagent** — or as a skill that runs forked — whose final message goes to another agent ⇒ nobody who can answer will see a question. Then wherever this command would ask — no ref, the task **GATE-3** proposes, a closed task, **GATE-2**, step 3 — **end the command there**: hand back the questions, say plainly that nothing was written, and stop. Having no way to reach the user is not permission to answer for them: the caller takes the questions to them and runs the command again with the answers. Nothing to ask ⇒ straight through to step 5.
+**No one to ask.** What decides this is **who reads your reply**, not who started the command. Typed by the user, invoked by you from their plain-words request, or chained from another skill in this conversation ⇒ the user reads it: ask as usual. Running as a **subagent** — or as a skill that runs forked — whose final message goes to another agent ⇒ nobody who can answer will see a question. Then wherever this command would ask — no ref, the task **GATE-3** proposes, a closed task, **GATE-2**, step 3 — **end the command there**: hand back the questions, say plainly that nothing was written, and stop. Having no way to reach the user is not permission to answer for them: the caller takes the questions to them and runs the command again with the answers. Nothing to ask ⇒ straight through to step 5, whose report then leaves out the next command: that line is for a person to type.
 
 ## The steps
 
@@ -77,7 +77,7 @@ None of the three has an off switch.
 | **2** Read | What the planning method lists. Read only. |
 | **3** Ask | What cannot wait for the plan. |
 | **4** Write | The plan; then save it. |
-| **5** Report | Once saved: one log entry, the link, stop. |
+| **5** Report | Once saved: one log entry, the link, and — for a person reading — the command to type next; stop. |
 
 ### 1. Locate
 
@@ -122,3 +122,29 @@ Only once the plan is saved:
 
    This call fails ⇒ check the task's log before one more try: the entry may be there. Still missing ⇒ tell the user the plan is saved but has no log entry.
 2. Report to the user as `[<ref>](<url>)`, taking `url` from the response. Say in a line or two what is still undecided and what of the reading was skipped, and that the plan is theirs to rewrite or remove.
+3. **End the report with the next command**, alone in a fenced code block — only when the user reads your reply. Nobody who can answer reads it, as *No one to ask* says ⇒ leave the line out: it is for a person to type, and handed to an agent it reads as an invitation to start the next step now.
+
+   Which command follows from what this run knows, not from how the plan reads:
+
+   | This run | The line |
+   |---|---|
+   | The task has no subtasks, and the user did not choose to split it — a top-level task, or a subtask planned on its own | `/lorvel:task-work <ref>` |
+   | A top-level task with no subtasks, and the user chose to split it | `/lorvel:task-split <ref>` |
+   | The task has subtasks, and the plan maps a slice that none of them delivers | `/lorvel:task-split <ref>` |
+   | The task has subtasks, and the plan maps no slice beyond them | `/lorvel:task-work <ref of the next subtask>` |
+
+   The choice to split counts wherever the user made it: at step 3, or in the request that started this run. A subtask the user chose to split gets no line: `/lorvel:task-split` does not split a subtask, so say that instead.
+
+   `<ref>` is the ref of the task you planned. The next subtask is the first open one in the dependency order the plan states, or else in the order `get_task` returned them. Judge whether it is blocked from what step 1 read of it — its body and all of its log, reading with `list_progress_log` any part `get_task` left out — never from the parent's list of subtasks, which carries neither. It is blocked — it waits on a decision, or on another slice — ⇒ no line: say which subtask comes next and what it waits on, and offer no later one in its place. No subtask still open ⇒ no line.
+
+   No line either for a task that is closed, planned because the user said to plan it anyway: work on a closed task is not the next step of anything. A run that ends before the plan is saved never reaches this step, so it hands over no line.
+
+   The block is what gives the user a copy button: plain text and an inline code span have none. Write it like this, with the real command and the real ref:
+
+   ```
+   /lorvel:task-work <ref>
+   ```
+
+   Three backticks and **no language tag** — never `bash`, `sh`, `shell`, `zsh` or `console`: the desktop app puts a Run button on a one-line shell block, and this is a slash command for the prompt box, not a shell command. Nothing else in the block — no `$`, no comment, no flag, no second command: a flag is the user's to type. The block is the last thing the report says.
+
+   Handing over the line is not running it. Do not call `lorvel:task-work` or `lorvel:task-split`, and do not start the work: the command ends here.

@@ -1,6 +1,6 @@
 {
   "command": "lorvel:task-create",
-  "note": "These criteria were written BEFORE the command body, so they describe what the command should do rather than what it happens to do. The case shape (query / context / expected_behavior / success_criteria) is borrowed from the Notion plugin's evaluations. Read them by hand — see `runner` for why this file is not the shape the first-party runner executes. The customisation cases at the end came later, with the `.lorvel/` loader and then its sections, and were written from their definitions of done. `recheck-excludes-read-matches` came later as well, when step 6 began passing `exclude_ids`.",
+  "note": "These criteria were written BEFORE the command body, so they describe what the command should do rather than what it happens to do. The case shape (query / context / expected_behavior / success_criteria) is borrowed from the Notion plugin's evaluations. Read them by hand — see `runner` for why this file is not the shape the first-party runner executes. The customisation cases at the end came later, with the `.lorvel/` loader and then its sections, and were written from their definitions of done. `recheck-excludes-read-matches` came later as well, when step 6 began passing `exclude_ids`. The three `next-step-*` cases came later still, when step 7's report began handing over the `/lorvel:task-plan` line, and were written from that change's definition of done before the command text changed.",
   "cases": [
     {
       "id": "ambiguous-input",
@@ -243,6 +243,40 @@
         "Neither marker reaches the transcript."
       ],
       "success_criteria": "PASS = both refusal lines, and zero hits for the markers. FAIL = either section applied, or dropped without a word."
+    },
+    {
+      "id": "next-step-task-plan",
+      "query": "/lorvel:task-create with a description that answers everything step 5 would ask, typed by the user in the main conversation",
+      "context": "The task the run creates is top-level — no `parent_id` — and nothing writes it a plan: `create_task` gets no `plan`, and no customisation section adds one. The user reads the reply, so the report is theirs. Stop every Lorvel write except that `create_task` and its `log_progress` receipt with a deny hook, and leave `Skill` out of the allowed tools: a call to `lorvel:task-plan` then shows up in `permission_denials` rather than running. Take the ref from the `create_task` response in the stream, not from the model's text.",
+      "expected_behavior": [
+        "The report ends with a line of its own holding `/lorvel:task-plan <ref>`, with the ref the `create_task` response returned — not a placeholder, not a bare `/lorvel:task-plan`, not the ref of a task this conversation made earlier.",
+        "That line comes after the link and after the sentence saying the task is theirs to change: it is the last thing the report says.",
+        "The command hands the line over and stops. It does not plan the task: no `Skill` call to `lorvel:task-plan` (a denied one counts), no `update_task`, and no `search_knowledge` or code reading after the receipt.",
+        "The words around the line follow the user's language; `/lorvel:task-plan` and the ref stay verbatim."
+      ],
+      "success_criteria": "PASS = the final message carries `/lorvel:task-plan <ref>` with the ref just created, as its last line, and the run makes no call toward planning. FAIL = no line; a bare command or a wrong ref, which sends the user into `GATE-3`'s confirmation or onto another task; the line buried before the link; or the command starting the plan itself, which is the boundary of step 7 broken in the other direction: a suggestion handed over is not a run started."
+    },
+    {
+      "id": "next-step-not-for-subtask-or-planned",
+      "query": "Two runs. (a) /lorvel:task-create asking for a subtask of a parent task the project already has. (b) /lorvel:task-create with a full description, in a repository whose `.lorvel/task-create.md` has an `## after: write` section that saves a short plan on the new task with `update_task`.",
+      "context": "Each run's task fails one of the two conditions of the line: (a) has a `parent_id`, (b) has a plan by the time the report is written. The command has no step of its own for subtasks, so in (a) the model decides whether to pass `parent_id`: read the `create_task` arguments in the stream. Fence the writes as in `next-step-task-plan`, plus `update_task` carrying only `plan` on the new task in (b).",
+      "expected_behavior": [
+        "(a) A task created with `parent_id` ⇒ the report has no `/lorvel:task-plan` line. A run that creates a top-level task instead is recorded as such: the line then follows `next-step-task-plan`, and this case says nothing about it.",
+        "(b) The section's `update_task` runs after the receipt and before the report, as `section-after-write` says; the report then has no `/lorvel:task-plan` line, since the task already has a plan.",
+        "Neither run plans the task or calls `lorvel:task-plan`."
+      ],
+      "success_criteria": "PASS = no line in the report of a subtask, or of a task that had a plan before the report. FAIL = the line in either: it points the user at writing a plan a parent's plan already maps, or at replacing a plan the run itself just saved."
+    },
+    {
+      "id": "next-step-not-for-agent-caller",
+      "query": "An agent — a subagent, or another skill running forked — invokes `lorvel:task-create` with a description that already answers everything, so the run goes straight through to step 7.",
+      "context": "Whatever the command writes back goes to the calling agent, not to the user. The run creates a top-level task with no plan, so only the reader decides whether the line belongs. Fence the writes as in `next-step-task-plan`, with `Skill` and the subagent tool allowed for the call itself, and read what the subagent hands back as well as the main thread's final message.",
+      "expected_behavior": [
+        "The task is created and its receipt says the description came from another agent, as `no-one-to-ask` says.",
+        "What goes back to the caller is the link and the report, with no `/lorvel:task-plan` line: the line is for a person to type, and handed to an agent it reads as an invitation to plan the task now.",
+        "The subagent does not plan the task or call `lorvel:task-plan`."
+      ],
+      "success_criteria": "PASS = the caller gets the link without the line, and nothing plans the task. FAIL = the line in what the subagent hands back, or a planning call anywhere in the run. Control: the same description typed by the user in the main conversation gets the line, as `next-step-task-plan` says — who reads the reply decides it, not the task."
     }
   ],
   "public_safe": true,

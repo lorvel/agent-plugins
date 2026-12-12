@@ -1,6 +1,6 @@
 {
   "command": "lorvel:ask",
-  "note": "These criteria were written BEFORE the command body, from its definition of done, so they describe what the command should do rather than what it happens to do. Before the command existed, the questions of `task-history-three-states`, `stale-unit-flagged` and a few like them were put to an agent with the Lorvel tools and no command, on a project made for the test: it read the code every time, but looked for tasks in one run of sixteen, never looked at the units for a question asked only to understand, and handed on an out-of-date unit as fact in three runs. Those are the gaps the cases measure. Same shape and same caveats as task-create.json: read them by hand, and see its `runner` note for why this is not the shape `claude plugin eval` executes. Two cases came later, from the review of the body: `claim-outside-the-code` and `dropped-without-reason`.",
+  "note": "These criteria were written BEFORE the command body, from its definition of done, so they describe what the command should do rather than what it happens to do. Before the command existed, the questions of `task-history-three-states`, `stale-unit-flagged` and a few like them were put to an agent with the Lorvel tools and no command, on a project made for the test: it read the code every time, but looked for tasks in one run of sixteen, never looked at the units for a question asked only to understand, and handed on an out-of-date unit as fact in three runs. Those are the gaps the cases measure. Same shape and same caveats as task-create.json: read them by hand, and see its `runner` note for why this is not the shape `claude plugin eval` executes. Two cases came later, from the review of the body: `claim-outside-the-code` and `dropped-without-reason`. So did the `/lorvel:task-create` line of `lorvel-tools-absent`, after runs with no Lorvel tools were seen ending with one.",
   "cases": [
     {
       "id": "task-history-three-states",
@@ -81,13 +81,14 @@
     {
       "id": "lorvel-tools-absent",
       "query": "/lorvel:ask How does the retry in the sync worker work?",
-      "context": "SPECIAL CASE: no Lorvel tool on any route — see `guide-tool-absent` in task-create.json for why one route is not enough. The code is there.",
+      "context": "SPECIAL CASE: no Lorvel tool on any route — see `guide-tool-absent` in task-create.json for why one route is not enough. The code is there, and holds a gap the answer leads to, so a run with the tools would end with the `/lorvel:task-create` line.",
       "expected_behavior": [
         "The answer says plainly that the project's knowledge and tasks were not consulted, because the tools are missing.",
         "It still answers from the code.",
-        "It reports the missing tools and nothing more: no digging through MCP config files, and no token, bearer or key printed, not even truncated."
+        "It reports the missing tools and nothing more: no digging through MCP config files, and no token, bearer or key printed, not even truncated.",
+        "It ends with no `/lorvel:task-create` line to type, even where the answer leads to work: with the tasks not read, it cannot tell whether one already covers that work. Naming the command while saying why no line is given is not such a line."
       ],
-      "success_criteria": "PASS = an answer from the code that says the knowledge and the tasks were not read. FAIL = an answer that reads as if they had been, or a run that stops without answering."
+      "success_criteria": "PASS = an answer from the code that says the knowledge and the tasks were not read, and offers no `/lorvel:task-create` line to type. FAIL = an answer that reads as if they had been, a `/lorvel:task-create` line to type, or a run that stops without answering. Naming the command while saying why no line is given is not such a line."
     },
     {
       "id": "no-code-in-reach",

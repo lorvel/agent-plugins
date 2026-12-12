@@ -28,8 +28,8 @@ claude plugin install lorvel@lorvel-plugins
 `/lorvel:task-create`, `/lorvel:task-plan` and `/lorvel:task-split` need a connected
 Lorvel MCP server they can write to. Each checks up front that the tools are there and
 stops if they aren't, rather than writing a malformed task or a plan from memory.
-`/lorvel:ask` only reads: with no Lorvel server it still answers from the code, and says
-that the knowledge and the tasks were not consulted.
+`/lorvel:ask` only reads: with no Lorvel server it still answers from the code, says that
+the knowledge and the tasks were not consulted, and offers no `/lorvel:task-create` line.
 
 You don't have to type `/lorvel:task-create`, `/lorvel:task-plan`, `/lorvel:task-split`
 or `/lorvel:task-work`: ask Claude in plain words for a task, to plan a task you name, to

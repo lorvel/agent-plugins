@@ -64,11 +64,11 @@ Never hand on a unit's claim about behaviour as fact without having found it in 
 - **Every claim carries its source**: a unit as `[title](url)`, a task as `[ref](url)` — take `url` from the response; `lorvel://` opens nothing in chat — and a file as its path.
 - **A question about a change** ⇒ add what it would touch: the code, the units that bind it, the open or dropped tasks about it, and the units that would need updating once it is built.
 - **Say what you did not read**: a source that was missing, a repository a source pointed to that is not there.
-- **Work comes out of the answer**, the tasks were read and none open covers it, and a person reads your reply ⇒ end with one line they can type: `/lorvel:task-create` followed by a one-sentence description of that work. A dropped task gave that work up ⇒ name it before the line, with its reason or that none is recorded. Nothing to do, or an open task already doing it ⇒ no such line; point to that task instead.
+- **Work comes out of the answer**, the tasks were read and none open covers it, and a person reads your reply ⇒ end with one line they can type: `/lorvel:task-create` followed by a one-sentence description of that work. A dropped task gave that work up ⇒ name it before the line, with its reason or that none is recorded. Nothing to do, or an open task already doing it ⇒ no such line; point to that task instead. **The tasks were not read** — no Lorvel tools in this session, so `search_tasks` never ran ⇒ no such line either, not even offered as "if you want to track it": you cannot tell whether a task already covers that work. Say what the work is in a sentence, and that the tasks were not checked for it.
 
 ## Missing tools
 
-No Lorvel tools in this session ⇒ say plainly in the answer that the project's knowledge and tasks were not consulted, then answer from the code, with no `/lorvel:task-create` line. No code to read either ⇒ say that nothing about the project could be consulted, and answer nothing about it from memory. Report what is missing and nothing more: do not go digging through MCP config, and never print a token, bearer or key, not even truncated.
+No Lorvel tools in this session ⇒ say plainly in the answer that the project's knowledge and tasks were not consulted, then answer from the code, with no `/lorvel:task-create` line, as *Answer* says. No code to read either ⇒ say that nothing about the project could be consulted, and answer nothing about it from memory. Report what is missing and nothing more: do not go digging through MCP config, and never print a token, bearer or key, not even truncated.
 
 ## No one to ask
 

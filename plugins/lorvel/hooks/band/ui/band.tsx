@@ -79,11 +79,20 @@ export const STATUS_MARK: Record<StatusCategory, string> = {
   dropped: '⊘',
 }
 
+/**
+ * The colour of a line's mark and status label, one per status category, as the
+ * webapp's (LO-730): to do grey, in progress blue, completed green, dropped red.
+ * No theme key is named for blue: `ide` is the one that draws blue in the desktop
+ * app's light and dark themes and in the terminal's dark theme, where
+ * `suggestion`, `permission` and `remember` draw a pale violet (measured on
+ * 2.1.346; the terminal's other themes not measured). `error` is also the red
+ * of the band's failures, beside the ref or in place of a task.
+ */
 export const STATUS_TONE: Record<StatusCategory, Color> = {
   todo: 'inactive',
-  in_progress: 'warning',
+  in_progress: 'ide',
   completed: 'success',
-  dropped: 'inactive',
+  dropped: 'error',
 }
 
 /**

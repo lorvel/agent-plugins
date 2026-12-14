@@ -176,6 +176,10 @@ of the session — always the top-level one: name a subtask and the band shows i
 - **On a narrow band** the ref, the count and `+N more` stay whole, on one line each. The
   title is cut to fit, ending in `…`, and once fewer than 16 cells would be left for it, the
   status label goes.
+- **Colours.** A line's status mark and status label take the colour of its status, as in
+  the Lorvel webapp: grey for to do, blue for in progress, green for completed, red for
+  dropped. They come from your theme (`inactive`, `ide`, `success` and `error`), so another
+  theme can draw them otherwise.
 
 **What moves it.** Only those four commands put a task on the band: typed by you, or run
 by Claude through the Skill tool in the main conversation — a subagent running one does

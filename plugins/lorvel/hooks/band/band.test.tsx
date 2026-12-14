@@ -1128,6 +1128,42 @@ test('the second line opens with an arrow: drawn in the desktop app, ↳ in the 
   expect(desktop.svgs.map(one => one.source)).toEqual([COPY_ICON, BRANCH_ICON, COPY_ICON])
 })
 
+// LO-730: the mark and the status label of a line take one colour per status
+// category, as the webapp's: to do grey, in progress blue, completed green,
+// dropped red. The keys are written out, not read from STATUS_TONE, so that a
+// change to it shows here.
+
+test('the mark and the status label of each line take the colour of their status category', async ($, on) => {
+  const { clock, set } = engine(on, 'brainee', { stored: { 'server:LO': 'brainee' } })
+  await start($)
+  const cases = [
+    ['todo', '○', 'To Do', 'inactive'],
+    ['in_progress', '◐', 'In Progress', 'ide'],
+    ['completed', '●', 'Completed', 'success'],
+    ['dropped', '⊘', 'Dropped', 'error'],
+  ] as const
+
+  for (const [slug, mark, label, color] of cases) {
+    set('LO-704', slug)
+    await typed($, clock, 'lorvel:task-work', 'LO-704')
+
+    for (const surface of SURFACES) {
+      const ui = await $.ui.mount({ ...BAND, surface })
+      const texts = await ui.findAll({ type: 'Text' })
+      await ui.unmount()
+      const colorsOf = (text: string) => texts.filter(one => one.text === text).map(one => one.props.color)
+      // LO-704 on the first line, then LO-707, in progress, on the second.
+      const first = slug === 'in_progress' ? [color, 'ide'] : [color]
+      expect(colorsOf(mark)).toEqual(first)
+      expect(colorsOf(label)).toEqual(first)
+      if (slug !== 'in_progress') {
+        expect(colorsOf('◐')).toEqual(['ide'])
+        expect(colorsOf('In Progress')).toEqual(['ide'])
+      }
+    }
+  }
+})
+
 test('no subtask in progress, no second line and no arrow', async ($, on) => {
   const { clock, set } = engine(on, 'brainee', { stored: { 'server:LO': 'brainee' } })
   set('LO-707', 'completed')

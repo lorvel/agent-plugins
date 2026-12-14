@@ -13,11 +13,37 @@
 // while that server still connects as the session opens, shows
 // `Connecting to <server>…` and is tried again every two seconds; still refused
 // 30 seconds after the first, it shows why, as a failed read does (LO-717).
+//
+// The session takes the band's top-level task for its title, `LO-12 · <title>`,
+// through /rename once the session falls idle (LO-728). A title the person gave
+// stays: one they gave with /rename everywhere; in the desktop app, one the app
+// says it did not set; elsewhere, one that is not the band's.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderSurface, Timer, ToolCallResult } from 'claude-code'
 
-import type { BandPhase, BandState, CopyFlash } from '../../types'
-import { COMMANDS, CREATE, LORVEL_CALL, Unreached, callOf, isClosed, isWrite, keyOf, laterRefsIn, messageOf, namedIn, readTop, refIn, storeKey, touches } from './data'
+import type { BandPhase, BandState, CopyFlash, TitleState } from '../../types'
+import {
+  COMMANDS,
+  CREATE,
+  DESKTOP_SESSIONS,
+  LORVEL_CALL,
+  Unreached,
+  callOf,
+  isBandTitle,
+  isClosed,
+  isWrite,
+  keyOf,
+  laterRefsIn,
+  messageOf,
+  namedIn,
+  readTop,
+  refIn,
+  sessionIn,
+  storeKey,
+  titleFor,
+  touches,
+} from './data'
+import type { DesktopTitle } from './data'
 import { bandFrom, bandView } from './ui'
 import type { Copy } from './ui'
 
@@ -31,6 +57,35 @@ const copied = atom({ plugin: 'lorvel', key: 'copied' } as const, null as CopyFl
  * `$.state`, so a reload during the run does not forget it.
  */
 const creating = atom({ plugin: 'lorvel', key: 'creating' } as const, false as boolean)
+
+/**
+ * The session title the band last saw, the one it last set, and the one the
+ * person gave. Kept in `$.state`, so a reload does not take the band's own
+ * title for the person's.
+ */
+const titled = atom({ plugin: 'lorvel', key: 'titled' } as const, { own: null, seen: null, mine: null } as TitleState)
+
+/** What the band notes after a /rename with no name: a title it did not set. */
+const RENAMED = '/rename'
+
+/** How many times in a row the engine may refuse /rename for one title before the band stops asking. */
+const RENAME_TRIES = 3
+
+/**
+ * The title a /rename of the band's is set to run for, from the idle that asks
+ * until the command answers. A reload drops it with the timer, so the next idle
+ * asks again.
+ */
+let renaming: string | null = null
+
+/** The title the engine last refused /rename for, and how many times in a row. */
+let refusals = { want: '', count: 0 }
+
+/**
+ * The title the band wanted when the desktop app said someone else set the
+ * session's: the app is not asked again until the band wants another.
+ */
+let heldFor: string | null = null
 
 /** How long the tick shows after a copy, and the reason after one that failed. */
 const COPIED_MS = 1_500
@@ -327,6 +382,135 @@ async function copyRef($: EngineInterface, ref: string, surface: RenderSurface) 
   })
 }
 
+/** The title a classic hook says the session has: null for none. */
+async function see($: EngineInterface, title: string | null) {
+  await update($, titled, (state): TitleState => ({ ...state, seen: title }))
+}
+
+/** /rename ran with `args`: the person's own, unless a plugin ran it. */
+async function renamed($: EngineInterface, args: string, isPersons: boolean) {
+  const title = args.trim() || RENAMED
+  await update($, titled, (state): TitleState => ({ ...state, seen: title, mine: isPersons ? title : state.mine }))
+}
+
+/** The session's title and who set it, by the desktop app's word; null when the app does not answer. */
+async function desktopTitle($: EngineInterface): Promise<DesktopTitle | null> {
+  try {
+    const result = await $.mcp.call(DESKTOP_SESSIONS, 'get_session', { session_id: 'self' })
+
+    return result.isError ? null : sessionIn(result.content.map(block => block.text ?? '').join(''))
+  } catch {
+    return null
+  }
+}
+
+/** The title the band's task asks for, or null while the band has read none. */
+async function wanted($: EngineInterface): Promise<string | null> {
+  const now = await read($, band)
+
+  return now?.top != null ? titleFor(now.top) : null
+}
+
+/**
+ * What the band does about the session's title, wanting `want`: `rename`;
+ * `keep`, when the title is `want` already; or `leave`, when the title stays.
+ *
+ * A title the person gave with /rename stays everywhere, and a session that
+ * draws nowhere, as a `-p` run, keeps its own. In the desktop app, the app
+ * says who set the title: the band replaces one the app set, or none, and
+ * replaces all the same one the app does not say who set. Elsewhere it
+ * replaces none, its own, or one of its shape a resumed session carries.
+ */
+async function decide($: EngineInterface, state: TitleState, want: string): Promise<'rename' | 'keep' | 'leave'> {
+  if (state.mine != null) {
+    return 'leave'
+  }
+  if (state.seen === want) {
+    return 'keep'
+  }
+  const surfaces = await $.session.surfaces()
+  if (surfaces.length === 0) {
+    return 'leave'
+  }
+  if (!surfaces.includes('desktop')) {
+    const isFree = state.seen === null || state.seen === state.own || isBandTitle(state.seen)
+
+    return isFree ? 'rename' : 'leave'
+  }
+  if (heldFor === want) {
+    return 'leave'
+  }
+  const session = await desktopTitle($)
+  if (session?.title === want) {
+    return 'keep'
+  }
+  const source = session?.source ?? null
+  if (source === null || source === 'auto' || source === 'none') {
+    return 'rename'
+  }
+  heldFor = want
+
+  return 'leave'
+}
+
+/**
+ * The session fell idle: its title becomes the band's top-level task, once the
+ * band has read it, as `decide` allows. One /rename runs at a time, set apart
+ * from the hook: the engine refuses a command its turn would wait on.
+ */
+async function retitle($: EngineInterface) {
+  const want = await wanted($)
+  if (want === null || renaming === want) {
+    return
+  }
+  const state = await read($, titled)
+  if (state.own === want || (refusals.want === want && refusals.count >= RENAME_TRIES)) {
+    return
+  }
+  const choice = await decide($, state, want)
+  if (choice === 'keep') {
+    await update($, titled, (current): TitleState => ({ ...current, own: want }))
+
+    return
+  }
+  // Another idle may have set the same /rename while this one asked.
+  if (choice === 'leave' || renaming === want) {
+    return
+  }
+  renaming = want
+  $.clock.after(0, () => {
+    void rename($, want).catch(() => undefined)
+  })
+}
+
+/**
+ * Runs /rename for `want`, unless the band has moved to another task or the
+ * person has named the session since the idle that asked. Once it ran, the
+ * title is the band's; refused, the next idle asks again, up to RENAME_TRIES
+ * times in a row.
+ */
+async function rename($: EngineInterface, want: string) {
+  try {
+    const state = await read($, titled)
+    if (state.mine != null || (await wanted($)) !== want) {
+      return
+    }
+    try {
+      await $.command.run({ command: 'rename', args: want })
+    } catch {
+      refusals = { want, count: refusals.want === want ? refusals.count + 1 : 1 }
+
+      return
+    }
+    refusals = { want: '', count: 0 }
+    await update($, titled, (current): TitleState => ({ ...current, own: want }))
+  } finally {
+    if (renaming === want) {
+      renaming = null
+    }
+  }
+}
+
 /** The turn ended: the task on the band is read again, for what changed outside this session. */
 async function again($: EngineInterface) {
   const now = await read($, band)
@@ -384,6 +568,37 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await update($, copied, () => null)
     void resume($).catch(() => undefined)
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // The session's title (LO-728). The classic hooks say which title the session
+  // has, and so does the person's own /rename, which reaches no classic hook; an
+  // idle session takes the band's task for its title.
+  on('classic.SessionStart', async ($, e, next) => {
+    void see($, e.session_title || null).catch(() => undefined)
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('classic.UserPromptSubmit', async ($, e, next) => {
+    void see($, e.session_title || null).catch(() => undefined)
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // A /rename the band runs itself never reaches this hook; one another plugin
+  // runs is not the person's.
+  on('command.run', { command: 'rename' }, async ($, e, next) => {
+    void renamed($, e.args, e.origin.kind !== 'plugin').catch(() => undefined)
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('session.state', async ($, e, next) => {
+    if (e.status === 'idle') {
+      void retitle($).catch(() => undefined)
+    }
 
     return next(e)
   }).catch(($, e, next) => next(e))

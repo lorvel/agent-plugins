@@ -1,7 +1,8 @@
 // The values the lorvel plugin keeps in `$.state`, and the task shapes they
 // hold. The band above the prompt (hooks/band/) is the one module that keeps any:
-// the task on it, the answer of its copy icon while that shows, and whether a
-// run of /lorvel:task-create waits for the task it creates.
+// the task on it, the answer of its copy icon while that shows, whether a run of
+// /lorvel:task-create waits for the task it creates, and the session title it
+// last saw and last set.
 
 export type StatusCategory = 'todo' | 'in_progress' | 'completed' | 'dropped'
 
@@ -52,6 +53,16 @@ export type BandState = {
  */
 export type CopyFlash = { ref: string; at: number; reason: string | null }
 
+/**
+ * The session title, as the band knows it (LO-728). `seen` is the title the
+ * classic UserPromptSubmit or SessionStart hook, or the last /rename, last
+ * carried, null while none did or it carried none; `own` is the title the band
+ * last set with /rename, null before it set one; `mine` is the title the person
+ * last gave with /rename (`/rename` for one with no name), null while they gave
+ * none.
+ */
+export type TitleState = { own: string | null; seen: string | null; mine: string | null }
+
 declare module 'claude-code' {
   interface PluginState {
     lorvel: {
@@ -65,6 +76,8 @@ declare module 'claude-code' {
        * another of the band's commands runs.
        */
       creating: boolean
+      /** The session title the band last saw, and the one it last set. */
+      titled: TitleState
     }
   }
 }

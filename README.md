@@ -205,6 +205,18 @@ as it does while the server is still connecting when the session opens, shows
 `Connecting to <server>…` instead, and the band reads again every two seconds. If Claude Code
 still refuses 30 seconds after the first refusal, the band shows the error.
 
+**The session's title.** Once the band has read its task, the session takes that task for
+its title, `LA-12 · Rework the sign-in flow`, cut to 60 characters, when it next falls idle:
+the band runs `/rename` with it, and runs it again when the band moves to another task or
+the task's title changes. A title you gave stays. One you set with `/rename` stays for the
+rest of the session, wherever you are. In the desktop app, the band asks the app who set the
+title, through its `get_session` tool, and replaces only one the app made itself, or none;
+should the app not say, it replaces it all the same, and a title you set in the sidebar
+still shows there. In the terminal, it replaces only a title it set itself, one of the same
+`LA-12 · …` shape that a resumed session carries, or none. A session that draws nowhere, as
+a `claude -p` run, keeps its title. Claude Code records each `/rename` for Claude as a note
+that the session was named, so Claude reads the new title too.
+
 It writes nothing to Lorvel. It is drawn by a hooks module, `plugins/lorvel/hooks/band/`,
 that Claude Code runs itself, and was built and checked on Claude Code 2.1.337, in the
 terminal and in the desktop app. Should the module fail to load, the commands and the
@@ -523,7 +535,9 @@ TypeScript in `plugins/lorvel/hooks/band/` that Claude Code runs itself, draws t
 above the prompt: it reads tasks through the session's Lorvel connection, writes nothing to
 Lorvel, and keeps one value per project key on your machine, the name of the server that
 project's tasks were read from. In the desktop app it also writes a task's ref to your
-clipboard, when you press the copy icon beside it. That is a fact about the current
+clipboard, when you press the copy icon beside it. It renames the session after the task on
+the band with `/rename`, and in the desktop app reads the session's title and who set it
+through the app's own `get_session` tool. That is a fact about the current
 contents, not a promise about every future commit.
 
 So: turning it on is a reasonable choice for a team that already trusts this

@@ -1,8 +1,8 @@
-import type { On, UiCopyResult } from 'claude-code'
+import type { On, RenderSurface, UiCopyResult } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-import { refIn } from './data'
+import { isBandTitle, refIn, sessionIn, TITLE_MAX, titleFor } from './data'
 import { bandOf, BRANCH_ICON, BRANCH_MARK, COPIED_ICON, COPY_ICON, fitsStatus, STATUS_MARK } from './ui'
 
 // LO-707: the band on Lorvel's answers. A command puts a task on it, always
@@ -72,6 +72,10 @@ function world(): Map<string, Json> {
  */
 type EngineOptions = {
   stored?: Record<string, string>
+  /** What the desktop app's `get_session` answers: the title and the mark its label puts after it, or `error`. */
+  desktop?: () => { title: string; mark: string } | 'error'
+  /** Whether the engine refuses /rename. */
+  isRenameRefused?: () => boolean
   isFailing?: () => boolean
   isUnconnected?: () => boolean
   isHeld?: () => boolean
@@ -87,6 +91,12 @@ type EngineOptions = {
 function engine(on: On, server: string, options: EngineOptions = {}) {
   const tasks = world()
   const reads: McpCall[] = []
+  /** The titles /rename was run with, as the engine took them. */
+  const renames: string[] = []
+  /** Every /rename asked of the engine, refused or not. */
+  const asked: string[] = []
+  /** How many times the desktop app was asked for the session. */
+  let sessionReads = 0
   const store = new Map<string, unknown>(Object.entries(options.stored ?? {}))
   const clock = mock.clock(on)
   const holds = (name: string, ref: string) => (ref.startsWith('PH-') ? name === OTHER : name === server)
@@ -104,7 +114,14 @@ function engine(on: On, server: string, options: EngineOptions = {}) {
   })
   const notFound = { content: [{ type: 'text', text: 'Task not found' }], isError: true }
 
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  // The surfaces the session draws on: the one it started on, none for a -p run.
+  let drawn: readonly RenderSurface[] = []
+  on('session.start', (_, e) => {
+    drawn = e.surface === null ? [] : [e.surface]
+
+    return { cwd: e.cwd }
+  })
+  on('session.surfaces', () => ({ value: drawn }))
   on('store.get', (_, e) => ({ value: store.get(e.key) }))
   on('store.set', (_, e) => {
     if (options.isStoreBroken) {
@@ -114,7 +131,21 @@ function engine(on: On, server: string, options: EngineOptions = {}) {
 
     return { value: undefined }
   })
-  on('command.run', () => ({ text: '' }))
+  on('command.run', (_, e, next) => {
+    if (e.command === 'rename') {
+      asked.push(e.args)
+      if (options.isRenameRefused?.()) {
+        // Nothing beneath answers, so the kit refuses the command.
+        return next(e)
+      }
+      renames.push(e.args)
+    }
+
+    return { text: '' }
+  })
+  on('session.state', (_, e) => ({ status: e.status }))
+  on('classic.SessionStart', () => ({}))
+  on('classic.UserPromptSubmit', () => ({}))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('tool.call', { tool: 'Skill' }, () => ({ result: { success: true }, text: 'Launching skill' }))
   // What draws above the prompt when the band passes.
@@ -125,6 +156,17 @@ function engine(on: On, server: string, options: EngineOptions = {}) {
   })
   const delays = [...(options.delays ?? [])]
   on('mcp.call', async (_, e, next) => {
+    // The desktop app's session tools: what it says of this session's title.
+    if (e.server === 'ccd_session_mgmt') {
+      sessionReads += 1
+      const session = options.desktop?.() ?? 'error'
+      if (session === 'error') {
+        return { value: { content: [{ type: 'text', text: 'No such tool available: get_session' }], isError: true } }
+      }
+      const label = `"${session.title}"${session.mark}, folder /work/project, last active 2026-12-14 (self)`
+
+      return { value: text({ sessionId: 'local_1', title: session.title, label, cwd: '/work/project' }) }
+    }
     reads.push({ server: e.server, tool: e.tool, args: e.args ?? {} })
     if (options.isHeld?.()) {
       return new Promise<never>(() => undefined)
@@ -183,6 +225,9 @@ function engine(on: On, server: string, options: EngineOptions = {}) {
 
   return {
     reads,
+    renames,
+    asked,
+    sessionReads: () => sessionReads,
     store,
     clock,
     /** Changes a task as the webapp would, out of the session's sight. */
@@ -201,8 +246,8 @@ function answer(value: unknown) {
   return { result: text(value), text: JSON.stringify(value, null, 2) }
 }
 
-async function start($: Engine) {
-  await $.session.start({ cwd: '/work/project', surface: 'desktop', isInteractive: true })
+async function start($: Engine, surface: (typeof SURFACES)[number] | null = 'desktop') {
+  await $.session.start({ cwd: '/work/project', surface, isInteractive: surface !== null })
 }
 
 /** `/<command> <args>` as the person types it. */
@@ -1063,4 +1108,249 @@ test('the arrow takes the indent: the second line keeps its status label down to
     expect(texts).toContain(BRANCH_MARK)
     expect(texts.filter(one => one === 'In Progress')).toHaveLength(labels)
   }
+})
+
+// LO-728: the session takes the band's top-level task for its title, through
+// /rename once the session falls idle; a title the person set stays.
+
+const KNOWN = { 'server:LO': 'brainee' }
+const LO_704_TITLE = 'LO-704 · Band above the prompt'
+const LO_12_TITLE = 'LO-12 · Fix the login form'
+
+/** A prompt the person sends, as the classic hook sees it: with the session's title, when it has one. */
+async function prompted($: Engine, clock: { settle: () => Promise<void> }, title?: string) {
+  await $.classic.UserPromptSubmit({ prompt: 'Go on', ...(title === undefined ? {} : { session_title: title }) })
+  await clock.settle()
+}
+
+/** The session falls idle, and the timers that sets run. */
+async function idles($: Engine, clock: { settle: () => Promise<void> }) {
+  await $.session.state({ status: 'idle' })
+  await clock.settle()
+}
+
+test('a title is the ref and the task title, cut at a space to sixty characters', () => {
+  expect(titleFor({ ref: 'LO-12', title: 'Fix the login form' })).toBe(LO_12_TITLE)
+  expect(titleFor({ ref: 'LO-12', title: '  Fix\n the   login\tform ' })).toBe(LO_12_TITLE)
+
+  const vietnamese = 'Plugin lorvel đặt title phiên Claude Code theo task Lorvel top-level đang làm'
+  const cut = titleFor({ ref: 'LO-728', title: vietnamese })
+  expect(cut).toBe('LO-728 · Plugin lorvel đặt title phiên Claude Code theo…')
+  // Counted by character, whichever way the accents are written.
+  expect(titleFor({ ref: 'LO-728', title: vietnamese.normalize('NFD') })).toBe(cut)
+
+  const fits = `LO-1 · ${'a'.repeat(TITLE_MAX - 7)}`
+  expect(titleFor({ ref: 'LO-1', title: 'a'.repeat(TITLE_MAX - 7) })).toBe(fits)
+  // A word longer than the room is cut within it.
+  expect(titleFor({ ref: 'LO-1', title: 'x'.repeat(80) })).toBe(`LO-1 · ${'x'.repeat(TITLE_MAX - 8)}…`)
+  // A cut that falls on a space keeps the whole word before it.
+  const word = 'y'.repeat(TITLE_MAX - 8)
+  expect(titleFor({ ref: 'LO-1', title: `${word} and more` })).toBe(`LO-1 · ${word}…`)
+  // A task with no title is its bare ref, which still has the band's shape.
+  expect(titleFor({ ref: 'LO-1', title: '  ' })).toBe('LO-1')
+  expect(isBandTitle('LO-1')).toBe(true)
+  expect(isBandTitle(LO_12_TITLE)).toBe(true)
+  expect(isBandTitle('LO-1: notes')).toBe(false)
+})
+
+test('the desktop app says who set a title in the label its get_session answers with', () => {
+  const answer = (title: string, label: string) => JSON.stringify({ sessionId: 'local_1', title, label })
+  const sourceIn = (text: string) => sessionIn(text)?.source
+
+  expect(sourceIn(answer('Fix a bug', '"Fix a bug" (auto-generated title), folder /w, last active 2026-12-14 (self)'))).toBe('auto')
+  expect(sourceIn(answer('Named', '"Named" (title set by an agent), folder /w, last active 2026-12-14 (self)'))).toBe('agent')
+  expect(sourceIn(answer('Mine', '"Mine", folder /w, last active 2026-12-14 (self)'))).toBe('user')
+  expect(sourceIn(answer('', '"", folder /w, last active 2026-12-14 (self)'))).toBe('none')
+  expect(sourceIn(answer('Mine', 'Mine in /w'))).toBeNull()
+  // A quote in the title, written escaped in the label.
+  expect(sourceIn(answer('Fix "login"', '"Fix \\"login\\"", folder /w, last active 2026-12-14 (self)'))).toBe('user')
+  expect(sourceIn(answer('Fix "login"', '"Fix \\"login\\"" (auto-generated title), folder /w, last active 2026-12-14 (self)'))).toBe('auto')
+  expect(sessionIn(answer('Mine', '"Mine", folder /w, last active 2026-12-14 (self)'))?.title).toBe('Mine')
+  expect(sessionIn('No such tool available: get_session')).toBeNull()
+})
+
+test('an idle session takes the top-level task on the band for its title, once', async ($, on) => {
+  const { renames, clock } = engine(on, 'brainee', { stored: KNOWN })
+  await start($, 'terminal')
+  await idles($, clock)
+  expect(renames).toEqual([])
+
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await prompted($, clock)
+  await idles($, clock)
+  await idles($, clock)
+
+  expect(renames).toEqual([LO_704_TITLE])
+})
+
+test('a command naming another task moves a title the band set', async ($, on) => {
+  const { renames, clock } = engine(on, 'brainee', { stored: KNOWN })
+  await start($, 'terminal')
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await idles($, clock)
+
+  await typed($, clock, 'lorvel:task-plan', 'LO-12')
+  await prompted($, clock, LO_704_TITLE)
+  await idles($, clock)
+
+  expect(renames).toEqual([LO_704_TITLE, LO_12_TITLE])
+})
+
+test('in the terminal, a title the person set stays', async ($, on) => {
+  const { renames, clock } = engine(on, 'brainee', { stored: KNOWN })
+  await start($, 'terminal')
+  await prompted($, clock, 'My own name')
+
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await idles($, clock)
+
+  expect(renames).toEqual([])
+})
+
+test('in the terminal, the person renaming the session keeps the band from renaming it again', async ($, on) => {
+  const { renames, clock } = engine(on, 'brainee', { stored: KNOWN })
+  await start($, 'terminal')
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await idles($, clock)
+
+  // No prompt comes between: the person's /rename alone tells the band.
+  await typed($, clock, 'rename', 'Mine')
+  await typed($, clock, 'lorvel:task-plan', 'LO-12')
+  await idles($, clock)
+
+  expect(renames).toEqual([LO_704_TITLE, 'Mine'])
+})
+
+test('a session resumed with a title the band set takes the next task for its title', async ($, on) => {
+  const { renames, clock } = engine(on, 'brainee', { stored: KNOWN })
+  await start($, 'terminal')
+  await $.classic.SessionStart({ source: 'resume', session_title: LO_12_TITLE })
+
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await idles($, clock)
+
+  expect(renames).toEqual([LO_704_TITLE])
+})
+
+test('a task /lorvel:task-create makes while the band holds an open task leaves the title', async ($, on) => {
+  const { renames, clock } = engine(on, 'brainee', { stored: KNOWN })
+  await start($, 'terminal')
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await idles($, clock)
+
+  await typed($, clock, 'lorvel:task-create', 'a copy icon')
+  await claudeCalls($, clock, 'brainee', 'create_task', { title: 'A copy icon', body: '' })
+  await prompted($, clock, LO_704_TITLE)
+  await idles($, clock)
+
+  expect(renames).toEqual([LO_704_TITLE])
+})
+
+test('in the desktop app, the band replaces a title the app set, and none the person or Claude set', async ($, on) => {
+  let session = { title: 'Fix a bug', mark: ' (auto-generated title)' }
+  const { renames, clock } = engine(on, 'brainee', { stored: KNOWN, desktop: () => session })
+  await start($)
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await idles($, clock)
+  expect(renames).toEqual([LO_704_TITLE])
+
+  session = { title: 'Mine', mark: '' }
+  await typed($, clock, 'lorvel:task-plan', 'LO-12')
+  await idles($, clock)
+  session = { title: 'Claude named it', mark: ' (title set by an agent)' }
+  await idles($, clock)
+
+  expect(renames).toEqual([LO_704_TITLE])
+})
+
+test('in the desktop app, a title the app cannot say who set is replaced all the same', async ($, on) => {
+  const { renames, clock } = engine(on, 'brainee', { stored: KNOWN, desktop: () => 'error' })
+  await start($)
+  await prompted($, clock, 'Mine')
+
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await idles($, clock)
+
+  expect(renames).toEqual([LO_704_TITLE])
+})
+
+test('in the terminal, a title the person gave with /rename stays even in the band\'s shape', async ($, on) => {
+  const { renames, clock } = engine(on, 'brainee', { stored: KNOWN })
+  await start($, 'terminal')
+  await typed($, clock, 'rename', 'LO-1 · my notes')
+
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await prompted($, clock, 'LO-1 · my notes')
+  await idles($, clock)
+
+  expect(renames).toEqual(['LO-1 · my notes'])
+})
+
+test('in the desktop app, a title the person gave with /rename stays, though the app counts it as its own', async ($, on) => {
+  let session = { title: 'Fix a bug', mark: ' (auto-generated title)' }
+  const { renames, clock } = engine(on, 'brainee', { stored: KNOWN, desktop: () => session })
+  await start($)
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await idles($, clock)
+
+  await typed($, clock, 'rename', 'My notes')
+  session = { title: 'My notes', mark: ' (auto-generated title)' }
+  await typed($, clock, 'lorvel:task-plan', 'LO-12')
+  await idles($, clock)
+
+  expect(renames).toEqual([LO_704_TITLE, 'My notes'])
+})
+
+test('in the desktop app, a title that is the band\'s already is not set again, and a held one is asked once', async ($, on) => {
+  let session = { title: LO_704_TITLE, mark: ' (auto-generated title)' }
+  const { renames, clock, sessionReads } = engine(on, 'brainee', { stored: KNOWN, desktop: () => session })
+  await start($)
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await idles($, clock)
+  await idles($, clock)
+  expect(renames).toEqual([])
+  expect(sessionReads()).toBe(1)
+
+  session = { title: 'Mine', mark: '' }
+  await typed($, clock, 'lorvel:task-plan', 'LO-12')
+  await idles($, clock)
+  await idles($, clock)
+
+  expect(renames).toEqual([])
+  expect(sessionReads()).toBe(2)
+})
+
+test('a session that draws nowhere, as a -p run, keeps its title', async ($, on) => {
+  const { asked, clock } = engine(on, 'brainee', { stored: KNOWN })
+  await start($, null)
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await idles($, clock)
+
+  expect(asked).toEqual([])
+})
+
+test('a /rename the engine keeps refusing is asked three times, then no more', async ($, on) => {
+  const { asked, renames, clock } = engine(on, 'brainee', { stored: KNOWN, isRenameRefused: () => true })
+  await start($, 'terminal')
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  for (let idle = 0; idle < 5; idle += 1) {
+    await idles($, clock)
+  }
+
+  expect(asked).toEqual([LO_704_TITLE, LO_704_TITLE, LO_704_TITLE])
+  expect(renames).toEqual([])
+})
+
+test('a /rename the engine refuses is tried again at the next idle', async ($, on) => {
+  let isRefused = true
+  const { renames, clock } = engine(on, 'brainee', { stored: KNOWN, isRenameRefused: () => isRefused })
+  await start($, 'terminal')
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await idles($, clock)
+  expect(renames).toEqual([])
+
+  isRefused = false
+  await idles($, clock)
+
+  expect(renames).toEqual([LO_704_TITLE])
 })

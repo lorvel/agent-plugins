@@ -208,7 +208,9 @@ still refuses 30 seconds after the first refusal, the band shows the error.
 **The session's title.** Once the band has read its task, the session takes that task for
 its title, `LA-12 · Rework the sign-in flow`, cut to 60 characters, when it next falls idle:
 the band runs `/rename` with it, and runs it again when the band moves to another task or
-the task's title changes. A title you gave stays. One you set with `/rename` stays for the
+the task's title changes. After a turn you stopped, Claude Code runs no command of the band's
+until you send something, so the title follows at the end of your next turn. A title you
+gave stays. One you set with `/rename` stays for the
 rest of the session, wherever you are. In the desktop app, the band asks the app who set the
 title, through its `get_session` tool, and replaces only one the app made itself, or none;
 should the app not say, it replaces it all the same, and a title you set in the sidebar

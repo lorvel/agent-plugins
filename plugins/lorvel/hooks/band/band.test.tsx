@@ -2,7 +2,7 @@ import type { On, RenderSurface, UiCopyResult } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-import { isBandTitle, refIn, sessionIn, TITLE_MAX, titleFor } from './data'
+import { isBandTitle, isStopped, refIn, sessionIn, TITLE_MAX, titleFor } from './data'
 import { bandOf, BRANCH_ICON, BRANCH_MARK, COPIED_ICON, COPY_ICON, fitsStatus, STATUS_MARK } from './ui'
 
 // LO-707: the band on Lorvel's answers. A command puts a task on it, always
@@ -1339,6 +1339,14 @@ test('a /rename the engine keeps refusing is asked three times, then no more', a
 
   expect(asked).toEqual([LO_704_TITLE, LO_704_TITLE, LO_704_TITLE])
   expect(renames).toEqual([])
+})
+
+test('the engine refusing a command because the person stopped a turn is told from a refusal of the command', () => {
+  // As the engine words it, measured on 2.1.341.
+  const stopped = new Error('HooksError: lorvel: $.command.run: the session was stopped and nobody has sent input since')
+  expect(isStopped(stopped)).toBe(true)
+  expect(isStopped(new Error('no implementation for command.run'))).toBe(false)
+  expect(isStopped('the session was stopped')).toBe(true)
 })
 
 test('a /rename the engine refuses is tried again at the next idle', async ($, on) => {

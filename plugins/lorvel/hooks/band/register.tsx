@@ -31,6 +31,7 @@ import {
   callOf,
   isBandTitle,
   isClosed,
+  isStopped,
   isWrite,
   keyOf,
   laterRefsIn,
@@ -487,7 +488,8 @@ async function retitle($: EngineInterface) {
  * Runs /rename for `want`, unless the band has moved to another task or the
  * person has named the session since the idle that asked. Once it ran, the
  * title is the band's; refused, the next idle asks again, up to RENAME_TRIES
- * times in a row.
+ * times in a row. After a turn the person stopped, the engine refuses it until
+ * they send input: the idle after their next turn asks again, uncounted.
  */
 async function rename($: EngineInterface, want: string) {
   try {
@@ -497,8 +499,10 @@ async function rename($: EngineInterface, want: string) {
     }
     try {
       await $.command.run({ command: 'rename', args: want })
-    } catch {
-      refusals = { want, count: refusals.want === want ? refusals.count + 1 : 1 }
+    } catch (error) {
+      if (!isStopped(error)) {
+        refusals = { want, count: refusals.want === want ? refusals.count + 1 : 1 }
+      }
 
       return
     }

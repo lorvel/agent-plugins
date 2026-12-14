@@ -3,6 +3,7 @@
 // as far as the band can tell (LO-728).
 import type { TaskFields } from '../../../types'
 import { jsonOf } from './parse'
+import { messageOf } from './read'
 
 /** The most characters, counted by code point, a title the band sets may have. */
 export const TITLE_MAX = 60
@@ -37,6 +38,13 @@ const MARKS: ReadonlyArray<[string, TitleSource]> = [
 
 /** What follows the quoted title and its mark in a label. */
 const FOLDER = ', folder '
+
+/**
+ * How the engine words its refusal of every command a plugin runs once the
+ * person has stopped a turn, until they send input again (2.1.341):
+ * `$.command.run: the session was stopped and nobody has sent input since`.
+ */
+const STOPPED = 'the session was stopped'
 
 /**
  * `<REF> · <title>`, with the title's runs of white space made one space. Too
@@ -100,4 +108,12 @@ function sourceOf(title: string, label: string): TitleSource | null {
   // A label that writes the title otherwise, as escaped for a quote in it: the
   // mark is found by the quote that closes the title and the folder after it.
   return MARKS.find(([mark]) => label.includes(`"${mark}${FOLDER}`))?.[1] ?? null
+}
+
+/**
+ * Whether the engine refused a command only because the person stopped a turn
+ * and has sent nothing since: a wait, not a refusal of the command.
+ */
+export function isStopped(error: unknown): boolean {
+  return messageOf(error).includes(STOPPED)
 }

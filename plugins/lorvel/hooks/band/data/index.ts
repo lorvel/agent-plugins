@@ -2,5 +2,5 @@ export { COMMANDS, CREATE, LORVEL_CALL, REF, callOf, isClosed, isWrite, keyOf, l
 export { jsonOf, namedIn, readOf } from './parse'
 export type { Named, Read } from './parse'
 export { messageOf, readTop, Unreached } from './read'
-export { DESKTOP_SESSIONS, TITLE_MAX, isBandTitle, isStopped, sessionIn, titleFor } from './title'
-export type { DesktopTitle, TitleSource } from './title'
+export { DESKTOP_SESSIONS, TITLE_MAX, isBandTitle, isStopped, sessionIn, titleChoice, titleFor } from './title'
+export type { DesktopTitle, TitleChoice, TitleFacts, TitleRoute, TitleSource } from './title'

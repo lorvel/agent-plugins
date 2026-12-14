@@ -2,7 +2,8 @@ import type { On, RenderSurface, UiCopyResult } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-import { isBandTitle, isStopped, refIn, sessionIn, TITLE_MAX, titleFor } from './data'
+import { isBandTitle, isStopped, refIn, sessionIn, TITLE_MAX, titleChoice, titleFor } from './data'
+import type { TitleFacts } from './data'
 import { bandOf, BRANCH_ICON, BRANCH_MARK, COPIED_ICON, COPY_ICON, fitsStatus, STATUS_MARK } from './ui'
 
 // LO-707: the band on Lorvel's answers. A command puts a task on it, always
@@ -76,6 +77,15 @@ type EngineOptions = {
   desktop?: () => { title: string; mark: string } | 'error'
   /** Whether the engine refuses /rename. */
   isRenameRefused?: () => boolean
+  /**
+   * What the person answers when the band asks to set the title: a label, words
+   * typed under Other, `dismiss` for the dialog closed, `stopped` for the engine
+   * refusing it after a stopped turn, or `hold` for no answer yet. Left out, the
+   * dialog is closed.
+   */
+  answer?: () => string | Promise<string>
+  /** Whether the desktop app refuses `set_session_title`. */
+  isSetRefused?: () => boolean
   isFailing?: () => boolean
   isUnconnected?: () => boolean
   isHeld?: () => boolean
@@ -95,6 +105,12 @@ function engine(on: On, server: string, options: EngineOptions = {}) {
   const renames: string[] = []
   /** Every /rename asked of the engine, refused or not. */
   const asked: string[] = []
+  /** The questions the band put to the person, in order. */
+  const questions: string[] = []
+  /** The answers each question offered, in the order the dialog shows them. */
+  const offered: string[][] = []
+  /** The titles the band asked the desktop app's `set_session_title` for, refused or not. */
+  const sets: string[] = []
   /** How many times the desktop app was asked for the session. */
   let sessionReads = 0
   const store = new Map<string, unknown>(Object.entries(options.stored ?? {}))
@@ -148,6 +164,27 @@ function engine(on: On, server: string, options: EngineOptions = {}) {
   on('classic.UserPromptSubmit', () => ({}))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('tool.call', { tool: 'Skill' }, () => ({ result: { success: true }, text: 'Launching skill' }))
+  // The question dialog `$.ui.ask` opens, answered as `answer` says.
+  on('tool.call', { tool: 'AskUserQuestion' }, async (_, e) => {
+    const asking = (e as unknown as { questions: Array<{ question: string; options: Array<{ label: string }> }> }).questions
+    const question = asking[0]?.question ?? ''
+    questions.push(question)
+    offered.push((asking[0]?.options ?? []).map(option => option.label))
+    const reply = await (options.answer?.() ?? 'dismiss')
+    if (reply === 'hold') {
+      return new Promise<never>(() => undefined)
+    }
+    if (reply === 'dismiss' || reply === 'stopped') {
+      const words =
+        reply === 'stopped'
+          ? 'the session was stopped and nobody has sent input since'
+          : "The user doesn't want to proceed with this tool use. The tool use was rejected"
+
+      return { result: { content: [{ type: 'text', text: words }], isError: true }, text: words, isError: true }
+    }
+
+    return { result: { questions: asking, answers: { [question]: reply } }, text: `User has answered your questions: "${question}"="${reply}".` }
+  })
   // What draws above the prompt when the band passes.
   on('ui.render', ($, e) => {
     const { Text } = $.ui.resolve(e)
@@ -157,6 +194,14 @@ function engine(on: On, server: string, options: EngineOptions = {}) {
   const delays = [...(options.delays ?? [])]
   on('mcp.call', async (_, e, next) => {
     // The desktop app's session tools: what it says of this session's title.
+    if (e.server === 'ccd_session_mgmt' && e.tool === 'set_session_title') {
+      sets.push(String(e.args?.title))
+      if (options.isSetRefused?.()) {
+        return { value: { content: [{ type: 'text', text: 'Session not found' }], isError: true } }
+      }
+
+      return { value: text({ ok: true }) }
+    }
     if (e.server === 'ccd_session_mgmt') {
       sessionReads += 1
       const session = options.desktop?.() ?? 'error'
@@ -227,6 +272,9 @@ function engine(on: On, server: string, options: EngineOptions = {}) {
     reads,
     renames,
     asked,
+    questions,
+    offered,
+    sets,
     sessionReads: () => sessionReads,
     store,
     clock,
@@ -1110,8 +1158,9 @@ test('the arrow takes the indent: the second line keeps its status label down to
   }
 })
 
-// LO-728: the session takes the band's top-level task for its title, through
-// /rename once the session falls idle; a title the person set stays.
+// LO-728: the session takes the band's top-level task for its title once the
+// session falls idle. LO-729: a title the person or Claude set changes only
+// once the person says yes to the band's question, asked once for each task.
 
 const KNOWN = { 'server:LO': 'brainee' }
 const LO_704_TITLE = 'LO-704 · Band above the prompt'
@@ -1151,6 +1200,41 @@ test('a title is the ref and the task title, cut at a space to sixty characters'
   expect(isBandTitle('LO-1')).toBe(true)
   expect(isBandTitle(LO_12_TITLE)).toBe(true)
   expect(isBandTitle('LO-1: notes')).toBe(false)
+})
+
+test('which titles the band changes, how, and which it asks about first', () => {
+  const want = LO_12_TITLE
+  const none = { want, where: 'terminal', seen: null, own: null, mine: null, declined: null, desktop: null } as const
+  const choose = (facts: Partial<TitleFacts>) => titleChoice({ ...none, ...facts })
+  const free = (route: 'rename' | 'set') => ({ kind: 'change', route, ask: false })
+  const ask = (route: 'rename' | 'set') => ({ kind: 'change', route, ask: true })
+  const app = (title: string, source: 'auto' | 'agent' | 'user' | 'none' | null) => ({ where: 'desktop', desktop: { title, source } }) as const
+
+  // Nowhere to draw, as a -p run: nothing changes.
+  expect(choose({ where: null })).toEqual({ kind: 'leave' })
+  // The terminal: none, the band's own and the band's shape are free; anything else is asked.
+  expect(choose({})).toEqual(free('rename'))
+  expect(choose({ seen: want })).toEqual({ kind: 'keep' })
+  expect(choose({ seen: LO_704_TITLE, own: LO_704_TITLE })).toEqual(free('rename'))
+  expect(choose({ seen: 'LO-9 · resumed' })).toEqual(free('rename'))
+  expect(choose({ seen: 'My own name' })).toEqual(ask('rename'))
+  expect(choose({ seen: 'LO-1 · my notes', mine: 'LO-1 · my notes' })).toEqual(ask('rename'))
+  expect(choose({ seen: 'My own name', declined: want })).toEqual({ kind: 'leave' })
+  expect(choose({ seen: 'My own name', declined: LO_704_TITLE })).toEqual(ask('rename'))
+  // The desktop app: its own title and one it cannot place go by /rename, unasked.
+  expect(choose(app('Fix a bug', 'auto'))).toEqual(free('rename'))
+  expect(choose(app('', 'none'))).toEqual(free('rename'))
+  expect(choose(app('Whatever', null))).toEqual(free('rename'))
+  expect(choose({ where: 'desktop', seen: 'Mine' })).toEqual(free('rename'))
+  expect(choose({ ...app('My notes', 'auto'), mine: 'My notes' })).toEqual(ask('rename'))
+  // The person's and another agent's go by set_session_title, asked; the band's own, unasked.
+  expect(choose(app('Mine', 'user'))).toEqual(ask('set'))
+  expect(choose(app('Claude named it', 'agent'))).toEqual(ask('set'))
+  expect(choose(app(LO_704_TITLE, 'agent'))).toEqual(free('set'))
+  expect(choose({ ...app(LO_704_TITLE, 'user'), own: LO_704_TITLE })).toEqual(free('set'))
+  expect(choose(app('LO-1 · my notes', 'user'))).toEqual(ask('set'))
+  expect(choose({ ...app('Mine', 'user'), declined: want })).toEqual({ kind: 'leave' })
+  expect(choose(app(want, 'user'))).toEqual({ kind: 'keep' })
 })
 
 test('the desktop app says who set a title in the label its get_session answers with', () => {
@@ -1196,19 +1280,149 @@ test('a command naming another task moves a title the band set', async ($, on) =
   expect(renames).toEqual([LO_704_TITLE, LO_12_TITLE])
 })
 
-test('in the terminal, a title the person set stays', async ($, on) => {
-  const { renames, clock } = engine(on, 'brainee', { stored: KNOWN })
+/** The question the band puts to the person, as they read it. */
+const asks = (from: string, to: string) => `Rename this session from "${from}" to "${to}"?`
+
+test('in the terminal, a title the person set changes only once they say yes, and a no is asked once a task', async ($, on) => {
+  let reply = 'Keep current title'
+  const { renames, questions, offered, clock } = engine(on, 'brainee', { stored: KNOWN, answer: () => reply })
   await start($, 'terminal')
   await prompted($, clock, 'My own name')
 
   await typed($, clock, 'lorvel:task-work', 'LO-707')
   await idles($, clock)
+  await idles($, clock)
+  expect(questions).toEqual([asks('My own name', LO_704_TITLE)])
+  // Keeping comes first: a key pressed as the question shows keeps the title.
+  expect(offered).toEqual([['Keep current title', 'Rename']])
+  expect(renames).toEqual([])
 
+  reply = 'Rename'
+  await typed($, clock, 'lorvel:task-plan', 'LO-12')
+  await idles($, clock)
+
+  expect(questions).toEqual([asks('My own name', LO_704_TITLE), asks('My own name', LO_12_TITLE)])
+  expect(renames).toEqual([LO_12_TITLE])
+})
+
+test('words typed under Other, or the question closed, count as a no', async ($, on) => {
+  // The desktop app's question has no other way out than an answer (app 2.1.345): Esc does not close it.
+  let reply = 'bấm esc không tự thoát box này'
+  const { renames, questions, clock } = engine(on, 'brainee', { stored: KNOWN, answer: () => reply })
+  await start($, 'terminal')
+  await prompted($, clock, 'My own name')
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await idles($, clock)
+  await idles($, clock)
+  expect(questions).toHaveLength(1)
+
+  reply = 'dismiss'
+  await typed($, clock, 'lorvel:task-plan', 'LO-12')
+  await idles($, clock)
+  await idles($, clock)
+
+  expect(questions).toHaveLength(2)
   expect(renames).toEqual([])
 })
 
-test('in the terminal, the person renaming the session keeps the band from renaming it again', async ($, on) => {
-  const { renames, clock } = engine(on, 'brainee', { stored: KNOWN })
+test('a question the engine refuses after a stopped turn is asked again at the next idle', async ($, on) => {
+  const replies = ['stopped', 'Rename']
+  const { renames, questions, clock } = engine(on, 'brainee', { stored: KNOWN, answer: () => replies.shift() ?? 'dismiss' })
+  await start($, 'terminal')
+  await prompted($, clock, 'My own name')
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await idles($, clock)
+  expect(renames).toEqual([])
+
+  await idles($, clock)
+
+  expect(questions).toHaveLength(2)
+  expect(renames).toEqual([LO_704_TITLE])
+})
+
+test('a yes the band has moved on from sets nothing, and one question waits for the one before', async ($, on) => {
+  let answer: (reply: string) => void = () => undefined
+  const first = new Promise<string>(resolve => {
+    answer = resolve
+  })
+  const replies: Array<string | Promise<string>> = [first, 'Rename']
+  const { renames, questions, clock } = engine(on, 'brainee', { stored: KNOWN, answer: () => replies.shift() ?? 'dismiss' })
+  await start($, 'terminal')
+  await prompted($, clock, 'My own name')
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await idles($, clock)
+
+  await typed($, clock, 'lorvel:task-plan', 'LO-12')
+  await idles($, clock)
+  expect(questions).toEqual([asks('My own name', LO_704_TITLE)])
+
+  answer('Rename')
+  await clock.settle()
+  expect(renames).toEqual([])
+
+  await idles($, clock)
+
+  expect(questions).toEqual([asks('My own name', LO_704_TITLE), asks('My own name', LO_12_TITLE)])
+  expect(renames).toEqual([LO_12_TITLE])
+})
+
+test('a yes is not asked again when the engine refuses the rename it allowed', async ($, on) => {
+  const refusals = [true]
+  const { renames, questions, clock } = engine(on, 'brainee', {
+    stored: KNOWN,
+    answer: () => 'Rename',
+    isRenameRefused: () => refusals.shift() ?? false,
+  })
+  await start($, 'terminal')
+  await prompted($, clock, 'My own name')
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await idles($, clock)
+  expect(renames).toEqual([])
+
+  await idles($, clock)
+
+  expect(questions).toHaveLength(1)
+  expect(renames).toEqual([LO_704_TITLE])
+})
+
+test('a yes holds only for the change it was given for: a title the person gives later is asked about again', async ($, on) => {
+  const { renames, questions, clock } = engine(on, 'brainee', { stored: KNOWN, answer: () => 'Rename' })
+  await start($, 'terminal')
+  await prompted($, clock, 'My own name')
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await idles($, clock)
+  await typed($, clock, 'lorvel:task-plan', 'LO-12')
+  await idles($, clock)
+  expect(renames).toEqual([LO_704_TITLE, LO_12_TITLE])
+
+  await typed($, clock, 'rename', 'Notes')
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await idles($, clock)
+
+  expect(questions).toEqual([asks('My own name', LO_704_TITLE), asks('Notes', LO_704_TITLE)])
+  expect(renames).toEqual([LO_704_TITLE, LO_12_TITLE, 'Notes', LO_704_TITLE])
+})
+
+test('a task the person said no to takes the title once the title is the band\'s again', async ($, on) => {
+  const replies = ['Keep current title', 'Rename']
+  const { renames, questions, clock } = engine(on, 'brainee', { stored: KNOWN, answer: () => replies.shift() ?? 'dismiss' })
+  await start($, 'terminal')
+  await prompted($, clock, 'My own name')
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await idles($, clock)
+  await typed($, clock, 'lorvel:task-plan', 'LO-12')
+  await idles($, clock)
+  expect(renames).toEqual([LO_12_TITLE])
+
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await idles($, clock)
+
+  expect(questions).toHaveLength(2)
+  expect(renames).toEqual([LO_12_TITLE, LO_704_TITLE])
+})
+
+test('in the terminal, after the person renames the session the band asks before renaming it again', async ($, on) => {
+  const { renames, questions, clock } = engine(on, 'brainee', { stored: KNOWN, answer: () => 'Rename' })
   await start($, 'terminal')
   await typed($, clock, 'lorvel:task-work', 'LO-707')
   await idles($, clock)
@@ -1218,7 +1432,8 @@ test('in the terminal, the person renaming the session keeps the band from renam
   await typed($, clock, 'lorvel:task-plan', 'LO-12')
   await idles($, clock)
 
-  expect(renames).toEqual([LO_704_TITLE, 'Mine'])
+  expect(questions).toEqual([asks('Mine', LO_12_TITLE)])
+  expect(renames).toEqual([LO_704_TITLE, 'Mine', LO_12_TITLE])
 })
 
 test('a session resumed with a title the band set takes the next task for its title', async ($, on) => {
@@ -1246,21 +1461,71 @@ test('a task /lorvel:task-create makes while the band holds an open task leaves 
   expect(renames).toEqual([LO_704_TITLE])
 })
 
-test('in the desktop app, the band replaces a title the app set, and none the person or Claude set', async ($, on) => {
+test('in the desktop app, the band replaces a title the app set, and asks before one the person or Claude set', async ($, on) => {
   let session = { title: 'Fix a bug', mark: ' (auto-generated title)' }
-  const { renames, clock } = engine(on, 'brainee', { stored: KNOWN, desktop: () => session })
+  const { renames, sets, questions, clock } = engine(on, 'brainee', { stored: KNOWN, desktop: () => session })
   await start($)
   await typed($, clock, 'lorvel:task-work', 'LO-707')
   await idles($, clock)
   expect(renames).toEqual([LO_704_TITLE])
+  expect(questions).toEqual([])
 
   session = { title: 'Mine', mark: '' }
   await typed($, clock, 'lorvel:task-plan', 'LO-12')
   await idles($, clock)
+  // The person said no for LO-12: Claude naming the session since brings no new question.
   session = { title: 'Claude named it', mark: ' (title set by an agent)' }
   await idles($, clock)
 
+  expect(questions).toEqual([asks('Mine', LO_12_TITLE)])
   expect(renames).toEqual([LO_704_TITLE])
+  expect(sets).toEqual([])
+})
+
+test('in the desktop app, a title Claude set is asked about, as one the person set', async ($, on) => {
+  const { sets, questions, clock } = engine(on, 'brainee', {
+    stored: KNOWN,
+    desktop: () => ({ title: 'Claude named it', mark: ' (title set by an agent)' }),
+    answer: () => 'Rename',
+  })
+  await start($)
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await idles($, clock)
+
+  expect(questions).toEqual([asks('Claude named it', LO_704_TITLE)])
+  expect(sets).toEqual([LO_704_TITLE])
+})
+
+test('in the desktop app, a yes sets the title through the app, which counts it as the band\'s from then on', async ($, on) => {
+  let session = { title: 'Mine', mark: '' }
+  const { renames, sets, questions, clock } = engine(on, 'brainee', { stored: KNOWN, desktop: () => session, answer: () => 'Rename' })
+  await start($)
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await idles($, clock)
+  expect(questions).toEqual([asks('Mine', LO_704_TITLE)])
+  expect(sets).toEqual([LO_704_TITLE])
+
+  // The app marks a title set_session_title gave as an agent's.
+  session = { title: LO_704_TITLE, mark: ' (title set by an agent)' }
+  await typed($, clock, 'lorvel:task-plan', 'LO-12')
+  await idles($, clock)
+
+  expect(questions).toHaveLength(1)
+  expect(sets).toEqual([LO_704_TITLE, LO_12_TITLE])
+  expect(renames).toEqual([])
+})
+
+test('in the desktop app, a resumed session\'s title of the band\'s shape, marked as an agent\'s, is set without asking', async ($, on) => {
+  const { sets, questions, clock } = engine(on, 'brainee', {
+    stored: KNOWN,
+    desktop: () => ({ title: LO_12_TITLE, mark: ' (title set by an agent)' }),
+  })
+  await start($)
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await idles($, clock)
+
+  expect(questions).toEqual([])
+  expect(sets).toEqual([LO_704_TITLE])
 })
 
 test('in the desktop app, a title the app cannot say who set is replaced all the same', async ($, on) => {
@@ -1274,8 +1539,8 @@ test('in the desktop app, a title the app cannot say who set is replaced all the
   expect(renames).toEqual([LO_704_TITLE])
 })
 
-test('in the terminal, a title the person gave with /rename stays even in the band\'s shape', async ($, on) => {
-  const { renames, clock } = engine(on, 'brainee', { stored: KNOWN })
+test('in the terminal, a title the person gave with /rename is asked about even in the band\'s shape', async ($, on) => {
+  const { renames, questions, clock } = engine(on, 'brainee', { stored: KNOWN })
   await start($, 'terminal')
   await typed($, clock, 'rename', 'LO-1 · my notes')
 
@@ -1283,12 +1548,13 @@ test('in the terminal, a title the person gave with /rename stays even in the ba
   await prompted($, clock, 'LO-1 · my notes')
   await idles($, clock)
 
+  expect(questions).toEqual([asks('LO-1 · my notes', LO_704_TITLE)])
   expect(renames).toEqual(['LO-1 · my notes'])
 })
 
-test('in the desktop app, a title the person gave with /rename stays, though the app counts it as its own', async ($, on) => {
+test('in the desktop app, a title the person gave with /rename is asked about, though the app counts it as its own', async ($, on) => {
   let session = { title: 'Fix a bug', mark: ' (auto-generated title)' }
-  const { renames, clock } = engine(on, 'brainee', { stored: KNOWN, desktop: () => session })
+  const { renames, questions, clock } = engine(on, 'brainee', { stored: KNOWN, desktop: () => session })
   await start($)
   await typed($, clock, 'lorvel:task-work', 'LO-707')
   await idles($, clock)
@@ -1298,12 +1564,13 @@ test('in the desktop app, a title the person gave with /rename stays, though the
   await typed($, clock, 'lorvel:task-plan', 'LO-12')
   await idles($, clock)
 
+  expect(questions).toEqual([asks('My notes', LO_12_TITLE)])
   expect(renames).toEqual([LO_704_TITLE, 'My notes'])
 })
 
-test('in the desktop app, a title that is the band\'s already is not set again, and a held one is asked once', async ($, on) => {
+test('in the desktop app, a title that is the band\'s already is not set again, and one the person kept is asked about once', async ($, on) => {
   let session = { title: LO_704_TITLE, mark: ' (auto-generated title)' }
-  const { renames, clock, sessionReads } = engine(on, 'brainee', { stored: KNOWN, desktop: () => session })
+  const { renames, questions, clock, sessionReads } = engine(on, 'brainee', { stored: KNOWN, desktop: () => session })
   await start($)
   await typed($, clock, 'lorvel:task-work', 'LO-707')
   await idles($, clock)
@@ -1316,6 +1583,7 @@ test('in the desktop app, a title that is the band\'s already is not set again, 
   await idles($, clock)
   await idles($, clock)
 
+  expect(questions).toEqual([asks('Mine', LO_12_TITLE)])
   expect(renames).toEqual([])
   expect(sessionReads()).toBe(2)
 })

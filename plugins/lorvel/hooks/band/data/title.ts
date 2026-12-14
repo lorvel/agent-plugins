@@ -78,6 +78,84 @@ export function isBandTitle(title: string): boolean {
 }
 
 /**
+ * How the band sets a title: the engine's /rename, or the desktop app's
+ * `set_session_title`, which also moves a title the person set on the app's
+ * sidebar, where /rename does not. Called by a plugin, the app asks nobody
+ * (app 2.1.345), so the band asks first (LO-729).
+ */
+export type TitleRoute = 'rename' | 'set'
+
+/**
+ * What the band does about the session's title: `keep` it, when it is the one
+ * the band wants already; `leave` it; or `change` it by `route`, asking the
+ * person first when `ask`.
+ */
+export type TitleChoice = { kind: 'keep' } | { kind: 'leave' } | { kind: 'change'; route: TitleRoute; ask: boolean }
+
+/** What `titleChoice` decides from. */
+export type TitleFacts = {
+  /** The title the band's task asks for. */
+  want: string
+  /** Where the session draws: the desktop app, elsewhere, or nowhere, as a -p run. */
+  where: 'desktop' | 'terminal' | null
+  /** The title the classic hooks or the last /rename showed; null for none. */
+  seen: string | null
+  /** The title the band last set; null before it set one. */
+  own: string | null
+  /** The title the person last gave with /rename; null while they gave none. */
+  mine: string | null
+  /** The title the person said no to; null while they said no to none. */
+  declined: string | null
+  /** In the desktop app, its title and who set it; null when the app does not answer. */
+  desktop: DesktopTitle | null
+}
+
+/**
+ * Whether the band changes the session's title to `want`, how, and whether it
+ * asks the person first (LO-729).
+ *
+ * The band's own title, and one nobody set, it changes without asking: the
+ * title it set last; one of its shape, which a resumed session keeps; in the
+ * desktop app, one the app set or one the app does not say who set. A title
+ * the person or another agent set it changes only once the person says yes,
+ * and one they said no to it leaves. Which is which: in the desktop app, its
+ * word; elsewhere, only the band's own and a session with none count as free.
+ * A title the person gave with /rename is theirs, though it has the band's
+ * shape, and though the desktop app counts it as one it set.
+ */
+export function titleChoice(facts: TitleFacts): TitleChoice {
+  const { want, where, seen, own, mine, declined, desktop } = facts
+  if (where === null) {
+    return { kind: 'leave' }
+  }
+  const title = desktop?.title ?? seen
+  if (title === want) {
+    return { kind: 'keep' }
+  }
+  const isMine = mine !== null && title === mine
+  const ask = (route: TitleRoute): TitleChoice => (declined === want ? { kind: 'leave' } : { kind: 'change', route, ask: true })
+  if (where === 'terminal' || desktop === null) {
+    if (isMine) {
+      return ask('rename')
+    }
+    const isFree = title === null || title === own || isBandTitle(title)
+
+    return where === 'terminal' && !isFree ? ask('rename') : { kind: 'change', route: 'rename', ask: false }
+  }
+  const named = desktop.title
+  switch (desktop.source) {
+    case 'auto':
+    case 'none':
+    case null:
+      return isMine ? ask('rename') : { kind: 'change', route: 'rename', ask: false }
+    case 'agent':
+      return named === own || isBandTitle(named) ? { kind: 'change', route: 'set', ask: false } : ask('set')
+    case 'user':
+      return named === own ? { kind: 'change', route: 'set', ask: false } : ask('set')
+  }
+}
+
+/**
  * The session's title and who set it, read from the text of the desktop app's
  * `get_session` answer; null when the text is not such an answer.
  */

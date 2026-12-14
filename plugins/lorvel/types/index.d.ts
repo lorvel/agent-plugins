@@ -57,11 +57,13 @@ export type CopyFlash = { ref: string; at: number; reason: string | null }
  * The session title, as the band knows it (LO-728). `seen` is the title the
  * classic UserPromptSubmit or SessionStart hook, or the last /rename, last
  * carried, null while none did or it carried none; `own` is the title the band
- * last set with /rename, null before it set one; `mine` is the title the person
- * last gave with /rename (`/rename` for one with no name), null while they gave
- * none.
+ * last set, null before it set one; `mine` is the title the person last gave
+ * with /rename (`/rename` for one with no name), null while they gave none;
+ * `declined` is the title the person last said no to when the band asked to
+ * set it, null while they said no to none (LO-729), and missing in a state
+ * stored before it was kept.
  */
-export type TitleState = { own: string | null; seen: string | null; mine: string | null }
+export type TitleState = { own: string | null; seen: string | null; mine: string | null; declined?: string | null }
 
 declare module 'claude-code' {
   interface PluginState {

@@ -206,18 +206,29 @@ as it does while the server is still connecting when the session opens, shows
 still refuses 30 seconds after the first refusal, the band shows the error.
 
 **The session's title.** Once the band has read its task, the session takes that task for
-its title, `LA-12 · Rework the sign-in flow`, cut to 60 characters, when it next falls idle:
-the band runs `/rename` with it, and runs it again when the band moves to another task or
-the task's title changes. After a turn you stopped, Claude Code runs no command of the band's
-until you send something, so the title follows at the end of your next turn. A title you
-gave stays. One you set with `/rename` stays for the
-rest of the session, wherever you are. In the desktop app, the band asks the app who set the
-title, through its `get_session` tool, and replaces only one the app made itself, or none;
-should the app not say, it replaces it all the same, and a title you set in the sidebar
-still shows there. In the terminal, it replaces only a title it set itself, one of the same
-`LA-12 · …` shape that a resumed session carries, or none. A session that draws nowhere, as
-a `claude -p` run, keeps its title. Claude Code records each `/rename` for Claude as a note
-that the session was named, so Claude reads the new title too.
+its title, `LA-12 · Rework the sign-in flow`, cut to 60 characters, when it next falls idle,
+and takes it again when the band moves to another task or the task's title changes. A title
+the band set itself, or one nobody set, it replaces without a word. Before it replaces a
+title you or Claude gave, it asks, `Rename this session from "<title>" to "LA-12 · …"?`, with
+`Keep current title` first and `Rename`. Only `Rename` changes the title: any other answer,
+words typed under Other, or the question closed keeps it, and the band asks again only for
+another task. It asks once for each task, one question at a time, and a yes you gave is not
+asked for again should the change fail. After a turn you stopped, Claude Code runs nothing
+of the band's until you send something, so the title, or the question, follows at the end
+of your next turn.
+
+In the desktop app, the band asks the app who set the title, through its `get_session` tool.
+A title the app made itself, or one it does not say who set, the band replaces with
+`/rename`, and so too, once you say yes, one you gave with `/rename`, which the app counts
+as its own. A title you set in the sidebar, or one Claude set, it replaces through the
+app's `set_session_title` tool once you say yes, since `/rename` does not move it there;
+the app then counts the band's title as one Claude set, and the band replaces it, and one of
+the same `LA-12 · …` shape a resumed session carries, without asking. The app itself asked
+nothing when the band called that tool in the `default` and `auto` permission modes. In the
+terminal, the band replaces with `/rename` a title it set itself, one of that shape, or none,
+and asks about any other. A session that draws nowhere, as a `claude -p` run, keeps its
+title and is asked nothing. Claude Code records each `/rename` for Claude as a note that the
+session was named, so Claude reads the new title too.
 
 It writes nothing to Lorvel. It is drawn by a hooks module, `plugins/lorvel/hooks/band/`,
 that Claude Code runs itself, and was built and checked on Claude Code 2.1.337, in the
@@ -538,8 +549,9 @@ above the prompt: it reads tasks through the session's Lorvel connection, writes
 Lorvel, and keeps one value per project key on your machine, the name of the server that
 project's tasks were read from. In the desktop app it also writes a task's ref to your
 clipboard, when you press the copy icon beside it. It renames the session after the task on
-the band with `/rename`, and in the desktop app reads the session's title and who set it
-through the app's own `get_session` tool. That is a fact about the current
+the band with `/rename`, asking you first before it replaces a title you or Claude gave; in
+the desktop app it reads the session's title and who set it through the app's own
+`get_session` tool, and sets a title through its `set_session_title` tool. That is a fact about the current
 contents, not a promise about every future commit.
 
 So: turning it on is a reasonable choice for a team that already trusts this

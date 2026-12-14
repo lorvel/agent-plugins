@@ -15,9 +15,10 @@
 // 30 seconds after the first, it shows why, as a failed read does (LO-717).
 //
 // The session takes the band's top-level task for its title, `LO-12 · <title>`,
-// through /rename once the session falls idle (LO-728). A title the person gave
-// stays: one they gave with /rename everywhere; in the desktop app, one the app
-// says it did not set; elsewhere, one that is not the band's.
+// once the session falls idle (LO-728). A title the person or another agent set
+// is changed only once the person says yes, asked once for each task (LO-729):
+// in the desktop app, one the app says it did not set, or one they gave with
+// /rename; elsewhere, one that is not the band's.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderSurface, Timer, ToolCallResult } from 'claude-code'
 
@@ -29,7 +30,6 @@ import {
   LORVEL_CALL,
   Unreached,
   callOf,
-  isBandTitle,
   isClosed,
   isStopped,
   isWrite,
@@ -41,10 +41,11 @@ import {
   refIn,
   sessionIn,
   storeKey,
+  titleChoice,
   titleFor,
   touches,
 } from './data'
-import type { DesktopTitle } from './data'
+import type { DesktopTitle, TitleChoice, TitleRoute } from './data'
 import { bandFrom, bandView } from './ui'
 import type { Copy } from './ui'
 
@@ -64,29 +65,44 @@ const creating = atom({ plugin: 'lorvel', key: 'creating' } as const, false as b
  * person gave. Kept in `$.state`, so a reload does not take the band's own
  * title for the person's.
  */
-const titled = atom({ plugin: 'lorvel', key: 'titled' } as const, { own: null, seen: null, mine: null } as TitleState)
+const titled = atom({ plugin: 'lorvel', key: 'titled' } as const, { own: null, seen: null, mine: null, declined: null } as TitleState)
 
 /** What the band notes after a /rename with no name: a title it did not set. */
 const RENAMED = '/rename'
 
-/** How many times in a row the engine may refuse /rename for one title before the band stops asking. */
+/** How many times in a row the engine may refuse a title before the band stops trying it. */
 const RENAME_TRIES = 3
 
 /**
- * The title a /rename of the band's is set to run for, from the idle that asks
- * until the command answers. A reload drops it with the timer, so the next idle
- * asks again.
+ * The title a change of the band's is set to make, from the idle that decides
+ * until the engine or the app answers. A reload drops it with the timer, so the
+ * next idle tries again.
  */
 let renaming: string | null = null
 
-/** The title the engine last refused /rename for, and how many times in a row. */
+/** The title last refused, by the engine or the desktop app, and how many times in a row. */
 let refusals = { want: '', count: 0 }
 
 /**
- * The title the band wanted when the desktop app said someone else set the
- * session's: the app is not asked again until the band wants another.
+ * The title the band is asking the person about, from the idle that asks until
+ * they answer: one question at a time. A reload drops it, and the next idle
+ * asks again.
  */
-let heldFor: string | null = null
+let asking: string | null = null
+
+/**
+ * The title the person last said yes to, until the band sets it or asks about
+ * another. A change the engine or the app refused is tried again at a later
+ * idle without asking again; a reload drops it, and the band asks again.
+ */
+let agreed: string | null = null
+
+/**
+ * The answers the band offers when it asks to set a title. Keeping it comes
+ * first: a key pressed as the question shows picks the first (LO-729).
+ */
+const KEEP = 'Keep current title'
+const RENAME_IT = 'Rename'
 
 /** How long the tick shows after a copy, and the reason after one that failed. */
 const COPIED_MS = 1_500
@@ -413,92 +429,130 @@ async function wanted($: EngineInterface): Promise<string | null> {
 }
 
 /**
- * What the band does about the session's title, wanting `want`: `rename`;
- * `keep`, when the title is `want` already; or `leave`, when the title stays.
- *
- * A title the person gave with /rename stays everywhere, and a session that
- * draws nowhere, as a `-p` run, keeps its own. In the desktop app, the app
- * says who set the title: the band replaces one the app set, or none, and
- * replaces all the same one the app does not say who set. Elsewhere it
- * replaces none, its own, or one of its shape a resumed session carries.
+ * What the band does about the session's title, wanting `want`, and the title
+ * the session has now, as far as the band knows. `titleChoice` decides, from
+ * what the band has seen and, in the desktop app, the app's word on who set the
+ * title; a title the band saw is `want` already needs no word.
  */
-async function decide($: EngineInterface, state: TitleState, want: string): Promise<'rename' | 'keep' | 'leave'> {
-  if (state.mine != null) {
-    return 'leave'
-  }
+async function decide($: EngineInterface, state: TitleState, want: string): Promise<{ choice: TitleChoice; current: string | null }> {
   if (state.seen === want) {
-    return 'keep'
+    return { choice: { kind: 'keep' }, current: want }
   }
   const surfaces = await $.session.surfaces()
-  if (surfaces.length === 0) {
-    return 'leave'
-  }
-  if (!surfaces.includes('desktop')) {
-    const isFree = state.seen === null || state.seen === state.own || isBandTitle(state.seen)
+  const where = surfaces.length === 0 ? null : surfaces.includes('desktop') ? 'desktop' : 'terminal'
+  const desktop = where === 'desktop' ? await desktopTitle($) : null
+  const facts = { want, where, seen: state.seen, own: state.own, mine: state.mine, declined: state.declined ?? null, desktop } as const
 
-    return isFree ? 'rename' : 'leave'
-  }
-  if (heldFor === want) {
-    return 'leave'
-  }
-  const session = await desktopTitle($)
-  if (session?.title === want) {
-    return 'keep'
-  }
-  const source = session?.source ?? null
-  if (source === null || source === 'auto' || source === 'none') {
-    return 'rename'
-  }
-  heldFor = want
-
-  return 'leave'
+  return { choice: titleChoice(facts), current: desktop?.title ?? state.seen }
 }
 
 /**
  * The session fell idle: its title becomes the band's top-level task, once the
- * band has read it, as `decide` allows. One /rename runs at a time, set apart
- * from the hook: the engine refuses a command its turn would wait on.
+ * band has read it, as `decide` allows, asking the person first where it says
+ * to. One change and one question run at a time, set apart from the hook: the
+ * engine refuses a command its turn would wait on.
  */
 async function retitle($: EngineInterface) {
   const want = await wanted($)
-  if (want === null || renaming === want) {
+  if (want === null || renaming === want || asking !== null) {
     return
   }
   const state = await read($, titled)
-  if (state.own === want || (refusals.want === want && refusals.count >= RENAME_TRIES)) {
+  if (state.own === want || state.declined === want || (refusals.want === want && refusals.count >= RENAME_TRIES)) {
     return
   }
-  const choice = await decide($, state, want)
-  if (choice === 'keep') {
-    await update($, titled, (current): TitleState => ({ ...current, own: want }))
+  const { choice, current } = await decide($, state, want)
+  if (choice.kind === 'keep') {
+    await update($, titled, (now): TitleState => ({ ...now, own: want }))
 
     return
   }
-  // Another idle may have set the same /rename while this one asked.
-  if (choice === 'leave' || renaming === want) {
+  // Another idle may have set the same change, or a question, while this one read.
+  if (choice.kind === 'leave' || renaming === want || asking !== null) {
+    return
+  }
+  const { route } = choice
+  if (choice.ask && agreed !== want) {
+    asking = want
+    $.clock.after(0, () => {
+      void confirm($, want, route, current).catch(() => undefined)
+    })
+
     return
   }
   renaming = want
   $.clock.after(0, () => {
-    void rename($, want).catch(() => undefined)
+    void change($, want, route, state.mine).catch(() => undefined)
   })
 }
 
 /**
- * Runs /rename for `want`, unless the band has moved to another task or the
- * person has named the session since the idle that asked. Once it ran, the
- * title is the band's; refused, the next idle asks again, up to RENAME_TRIES
- * times in a row. After a turn the person stopped, the engine refuses it until
- * they send input: the idle after their next turn asks again, uncounted.
+ * Asks the person whether the session's title, `current`, becomes `want`. A
+ * yes sets it by `route`, unless the band has moved to another task while they
+ * thought. Any other answer is a no: `Keep current title`, words typed under
+ * Other (the desktop app's question has no other way out), or the question
+ * closed, as Esc does in the terminal. After a no the band asks again only for
+ * another task. A question the engine refused because the person stopped a turn
+ * is asked again at the next idle.
  */
-async function rename($: EngineInterface, want: string) {
+async function confirm($: EngineInterface, want: string, route: TitleRoute, current: string | null) {
+  agreed = null
+  try {
+    const question = current === null || current === RENAMED ? `Rename this session to "${want}"?` : `Rename this session from "${current}" to "${want}"?`
+    let answer: string
+    try {
+      answer = await $.ui.ask(question, { options: [KEEP, RENAME_IT], header: 'Title' })
+    } catch (error) {
+      if (!isStopped(error)) {
+        await update($, titled, (now): TitleState => ({ ...now, declined: want }))
+      }
+
+      return
+    }
+    if (answer !== RENAME_IT) {
+      await update($, titled, (now): TitleState => ({ ...now, declined: want }))
+
+      return
+    }
+    agreed = want
+    if ((await wanted($)) !== want) {
+      return
+    }
+    const state = await read($, titled)
+    await change($, want, route, state.mine)
+  } finally {
+    if (asking === want) {
+      asking = null
+    }
+  }
+}
+
+/**
+ * Sets the session's title to `want` by `route`, unless the band has moved to
+ * another task or the person has named the session since `mine` was read. Once
+ * set, the title is the band's, and neither a yes nor a no the person gave
+ * before holds any longer: the next title they give is asked about again, and
+ * a task they said no to is free once the title is the band's. Refused, the
+ * next idle tries again, up to
+ * RENAME_TRIES times in a row. After a turn the person stopped, the engine
+ * refuses /rename until they send input: the idle after their next turn tries
+ * again, uncounted.
+ */
+async function change($: EngineInterface, want: string, route: TitleRoute, mine: string | null) {
   try {
     const state = await read($, titled)
-    if (state.mine != null || (await wanted($)) !== want) {
+    if (state.mine !== mine || (await wanted($)) !== want) {
       return
     }
     try {
-      await $.command.run({ command: 'rename', args: want })
+      if (route === 'rename') {
+        await $.command.run({ command: 'rename', args: want })
+      } else {
+        const result = await $.mcp.call(DESKTOP_SESSIONS, 'set_session_title', { session_id: 'self', title: want })
+        if (result.isError) {
+          throw new Error(result.content.map(block => block.text ?? '').join(''))
+        }
+      }
     } catch (error) {
       if (!isStopped(error)) {
         refusals = { want, count: refusals.want === want ? refusals.count + 1 : 1 }
@@ -507,7 +561,8 @@ async function rename($: EngineInterface, want: string) {
       return
     }
     refusals = { want: '', count: 0 }
-    await update($, titled, (current): TitleState => ({ ...current, own: want }))
+    agreed = null
+    await update($, titled, (now): TitleState => ({ ...now, own: want, seen: want, declined: null }))
   } finally {
     if (renaming === want) {
       renaming = null

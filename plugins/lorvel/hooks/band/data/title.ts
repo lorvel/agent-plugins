@@ -96,8 +96,14 @@ export type TitleChoice = { kind: 'keep' } | { kind: 'leave' } | { kind: 'change
 export type TitleFacts = {
   /** The title the band's task asks for. */
   want: string
-  /** Where the session draws: the desktop app, elsewhere, or nowhere, as a -p run. */
+  /**
+   * Where the session draws: the desktop app, elsewhere, or nowhere, as a -p
+   * run. A desktop session the person has left for another draws on no
+   * surface, yet is the desktop app's while the app answers for it.
+   */
   where: 'desktop' | 'terminal' | null
+  /** Whether a surface draws the session: false for a desktop session nobody views. */
+  isViewed: boolean
   /** The title the classic hooks or the last /rename showed; null for none. */
   seen: string | null
   /** The title the band last set; null before it set one. */
@@ -122,9 +128,13 @@ export type TitleFacts = {
  * word; elsewhere, only the band's own and a session with none count as free.
  * A title the person gave with /rename is theirs, though it has the band's
  * shape, and though the desktop app counts it as one it set.
+ *
+ * In a desktop session nobody views, the band changes what it changes without
+ * asking, and asks nothing: the question waits for the person to come back
+ * (LO-731).
  */
 export function titleChoice(facts: TitleFacts): TitleChoice {
-  const { want, where, seen, own, mine, declined, desktop } = facts
+  const { want, where, isViewed, seen, own, mine, declined, desktop } = facts
   if (where === null) {
     return { kind: 'leave' }
   }
@@ -133,7 +143,7 @@ export function titleChoice(facts: TitleFacts): TitleChoice {
     return { kind: 'keep' }
   }
   const isMine = mine !== null && title === mine
-  const ask = (route: TitleRoute): TitleChoice => (declined === want ? { kind: 'leave' } : { kind: 'change', route, ask: true })
+  const ask = (route: TitleRoute): TitleChoice => (declined === want || !isViewed ? { kind: 'leave' } : { kind: 'change', route, ask: true })
   if (where === 'terminal' || desktop === null) {
     if (isMine) {
       return ask('rename')

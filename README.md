@@ -228,11 +228,15 @@ as its own. A title you set in the sidebar, or one Claude set, it replaces throu
 app's `set_session_title` tool once you say yes, since `/rename` does not move it there;
 the app then counts the band's title as one Claude set, and the band replaces it, and one of
 the same `LA-12 · …` shape a resumed session carries, without asking. The app itself asked
-nothing when the band called that tool in the `default` and `auto` permission modes. In the
+nothing when the band called that tool in the `default` and `auto` permission modes. A
+session you have left for another one still takes its title when it falls idle, where the
+band would not ask; where it would, the question waits, and the band asks when you come back
+to the session, if it is idle then, or else at the end of the turn that is running. In the
 terminal, the band replaces with `/rename` a title it set itself, one of that shape, or none,
-and asks about any other. A session that draws nowhere, as a `claude -p` run, keeps its
-title and is asked nothing. Claude Code records each `/rename` for Claude as a note that the
-session was named, so Claude reads the new title too.
+and asks about any other. A session that draws nowhere and that the desktop app does not
+answer for, as a `claude -p` run, keeps its title and is asked nothing. Claude Code records
+each `/rename` for Claude as a note that the session was named, so Claude reads the new
+title too.
 
 It writes nothing to Lorvel. It is drawn by a hooks module, `plugins/lorvel/hooks/band/`,
 that Claude Code runs itself, and was built and checked on Claude Code 2.1.337, in the

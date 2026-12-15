@@ -130,14 +130,31 @@ function engine(on: On, server: string, options: EngineOptions = {}) {
   })
   const notFound = { content: [{ type: 'text', text: 'Task not found' }], isError: true }
 
-  // The surfaces the session draws on: the one it started on, none for a -p run.
-  let drawn: readonly RenderSurface[] = []
+  // The surfaces the session draws on, by client: the one it started on, none
+  // for a -p run.
+  const roster = new Map<string, RenderSurface>()
+  const drawn = () => [...new Set(roster.values())]
   on('session.start', (_, e) => {
-    drawn = e.surface === null ? [] : [e.surface]
+    roster.clear()
+    if (e.surface !== null) {
+      roster.set(`${e.surface}:default`, e.surface)
+    }
 
     return { cwd: e.cwd }
   })
-  on('session.surfaces', () => ({ value: drawn }))
+  on('session.surfaces', () => ({ value: drawn() }))
+  // The person leaves a desktop session for another, or comes back to it: the
+  // engine takes the client off the roster, or lists it, before it raises these.
+  on('session.attach', (_, e) => {
+    roster.set(e.clientId, e.surface)
+
+    return { clientId: e.clientId }
+  })
+  on('session.detach', (_, e) => {
+    roster.delete(e.clientId)
+
+    return { clientId: e.clientId }
+  })
   on('store.get', (_, e) => ({ value: store.get(e.key) }))
   on('store.set', (_, e) => {
     if (options.isStoreBroken) {
@@ -1214,6 +1231,24 @@ async function idles($: Engine, clock: { settle: () => Promise<void> }) {
   await clock.settle()
 }
 
+/** A turn starts. */
+async function works($: Engine, clock: { settle: () => Promise<void> }) {
+  await $.session.state({ status: 'busy' })
+  await clock.settle()
+}
+
+/** The person leaves the desktop session for another: the app takes its client away. */
+async function leaves($: Engine, clock: { settle: () => Promise<void> }, clientId = 'desktop:default') {
+  await $.session.detach({ surface: 'desktop', clientId, reason: 'detach' })
+  await clock.settle()
+}
+
+/** The person comes back to the desktop session. */
+async function returns($: Engine, clock: { settle: () => Promise<void> }, clientId = 'desktop:default') {
+  await $.session.attach({ surface: 'desktop', clientId })
+  await clock.settle()
+}
+
 test('a title is the ref and the task title, cut at a space to sixty characters', () => {
   expect(titleFor({ ref: 'LO-12', title: 'Fix the login form' })).toBe(LO_12_TITLE)
   expect(titleFor({ ref: 'LO-12', title: '  Fix\n the   login\tform ' })).toBe(LO_12_TITLE)
@@ -1240,7 +1275,7 @@ test('a title is the ref and the task title, cut at a space to sixty characters'
 
 test('which titles the band changes, how, and which it asks about first', () => {
   const want = LO_12_TITLE
-  const none = { want, where: 'terminal', seen: null, own: null, mine: null, declined: null, desktop: null } as const
+  const none = { want, where: 'terminal', isViewed: true, seen: null, own: null, mine: null, declined: null, desktop: null } as const
   const choose = (facts: Partial<TitleFacts>) => titleChoice({ ...none, ...facts })
   const free = (route: 'rename' | 'set') => ({ kind: 'change', route, ask: false })
   const ask = (route: 'rename' | 'set') => ({ kind: 'change', route, ask: true })
@@ -1271,6 +1306,17 @@ test('which titles the band changes, how, and which it asks about first', () => 
   expect(choose(app('LO-1 · my notes', 'user'))).toEqual(ask('set'))
   expect(choose({ ...app('Mine', 'user'), declined: want })).toEqual({ kind: 'leave' })
   expect(choose(app(want, 'user'))).toEqual({ kind: 'keep' })
+  // A desktop session nobody views: what goes unasked still changes; nothing is asked.
+  const away = (title: string, source: 'auto' | 'agent' | 'user' | 'none' | null) => ({ ...app(title, source), isViewed: false }) as const
+  expect(choose(away('Fix a bug', 'auto'))).toEqual(free('rename'))
+  expect(choose(away('', 'none'))).toEqual(free('rename'))
+  expect(choose(away('Whatever', null))).toEqual(free('rename'))
+  expect(choose(away(LO_704_TITLE, 'agent'))).toEqual(free('set'))
+  expect(choose({ ...away(LO_704_TITLE, 'user'), own: LO_704_TITLE })).toEqual(free('set'))
+  expect(choose(away('Mine', 'user'))).toEqual({ kind: 'leave' })
+  expect(choose(away('Claude named it', 'agent'))).toEqual({ kind: 'leave' })
+  expect(choose({ ...away('My notes', 'auto'), mine: 'My notes' })).toEqual({ kind: 'leave' })
+  expect(choose(away(want, 'user'))).toEqual({ kind: 'keep' })
 })
 
 test('the desktop app says who set a title in the label its get_session answers with', () => {
@@ -1625,12 +1671,79 @@ test('in the desktop app, a title that is the band\'s already is not set again, 
 })
 
 test('a session that draws nowhere, as a -p run, keeps its title', async ($, on) => {
-  const { asked, clock } = engine(on, 'brainee', { stored: KNOWN })
+  const { asked, questions, sets, clock } = engine(on, 'brainee', { stored: KNOWN })
   await start($, null)
   await typed($, clock, 'lorvel:task-work', 'LO-707')
   await idles($, clock)
 
   expect(asked).toEqual([])
+  expect(questions).toEqual([])
+  expect(sets).toEqual([])
+})
+
+test('in the desktop app, a session the person left for another still takes the task for a title the app set', async ($, on) => {
+  const { renames, questions, clock } = engine(on, 'brainee', {
+    stored: KNOWN,
+    desktop: () => ({ title: 'Fix a bug', mark: ' (auto-generated title)' }),
+  })
+  await start($)
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await works($, clock)
+  await leaves($, clock)
+  await idles($, clock)
+
+  expect(renames).toEqual([LO_704_TITLE])
+  expect(questions).toEqual([])
+})
+
+test('in the desktop app, a title the person set is asked about when they come back to the session, not while they are away', async ($, on) => {
+  const { sets, questions, clock } = engine(on, 'brainee', { stored: KNOWN, desktop: () => ({ title: 'Mine', mark: '' }), answer: () => 'Rename' })
+  await start($)
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await works($, clock)
+  await leaves($, clock)
+  await idles($, clock)
+  expect(questions).toEqual([])
+
+  await returns($, clock)
+  expect(questions).toEqual([asks('Mine', LO_704_TITLE)])
+  expect(sets).toEqual([LO_704_TITLE])
+
+  // Coming back again, once the title is the band's, asks nothing more.
+  await leaves($, clock)
+  await returns($, clock)
+  expect(questions).toHaveLength(1)
+})
+
+test('a desktop session the person comes back to while it works asks at its next idle, once', async ($, on) => {
+  const { questions, clock } = engine(on, 'brainee', { stored: KNOWN, desktop: () => ({ title: 'Mine', mark: '' }) })
+  await start($)
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await works($, clock)
+  await leaves($, clock)
+  await returns($, clock)
+  expect(questions).toEqual([])
+
+  await idles($, clock)
+  expect(questions).toEqual([asks('Mine', LO_704_TITLE)])
+
+  // The question closed is a no: later idles and returns ask nothing more.
+  await idles($, clock)
+  await leaves($, clock)
+  await returns($, clock)
+  expect(questions).toHaveLength(1)
+})
+
+test('a desktop session still drawn in another window counts as viewed: its question is asked at idle', async ($, on) => {
+  const { questions, clock } = engine(on, 'brainee', { stored: KNOWN, desktop: () => ({ title: 'Mine', mark: '' }) })
+  await start($)
+  await returns($, clock, 'desktop-2')
+  await typed($, clock, 'lorvel:task-work', 'LO-707')
+  await works($, clock)
+  await leaves($, clock)
+  await idles($, clock)
+
+  expect(questions).toEqual([asks('Mine', LO_704_TITLE)])
 })
 
 test('a /rename the engine keeps refusing is asked three times, then no more', async ($, on) => {

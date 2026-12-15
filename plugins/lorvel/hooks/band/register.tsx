@@ -98,6 +98,13 @@ let asking: string | null = null
 let agreed: string | null = null
 
 /**
+ * Whether the session was idle when it last said what it was doing. A session
+ * starts idle, and so does a reload, which raises a busy or waiting state again
+ * (LO-731).
+ */
+let isIdle = true
+
+/**
  * The answers the band offers when it asks to set a title. Keeping it comes
  * first: a key pressed as the question shows picks the first (LO-729).
  */
@@ -438,10 +445,13 @@ async function decide($: EngineInterface, state: TitleState, want: string): Prom
   if (state.seen === want) {
     return { choice: { kind: 'keep' }, current: want }
   }
+  // A desktop session the person has left for another draws on no surface, as a
+  // -p run does; the app still answers for it (LO-731).
   const surfaces = await $.session.surfaces()
-  const where = surfaces.length === 0 ? null : surfaces.includes('desktop') ? 'desktop' : 'terminal'
-  const desktop = where === 'desktop' ? await desktopTitle($) : null
-  const facts = { want, where, seen: state.seen, own: state.own, mine: state.mine, declined: state.declined ?? null, desktop } as const
+  const isViewed = surfaces.length > 0
+  const desktop = isViewed && !surfaces.includes('desktop') ? null : await desktopTitle($)
+  const where = isViewed ? (surfaces.includes('desktop') ? 'desktop' : 'terminal') : desktop === null ? null : 'desktop'
+  const facts = { want, where, isViewed, seen: state.seen, own: state.own, mine: state.mine, declined: state.declined ?? null, desktop } as const
 
   return { choice: titleChoice(facts), current: desktop?.title ?? state.seen }
 }
@@ -655,11 +665,25 @@ export const register: Register = on => {
   }).catch(($, e, next) => next(e))
 
   on('session.state', async ($, e, next) => {
-    if (e.status === 'idle') {
+    isIdle = e.status === 'idle'
+    if (isIdle) {
       void retitle($).catch(() => undefined)
     }
 
     return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // The person is back in a desktop session they had left: what the band would
+  // not ask while nobody viewed it is asked now, if the session is idle; a busy
+  // one waits for its next idle (LO-731). The engine lists the surface before it
+  // raises this.
+  on('session.attach', async ($, e, next) => {
+    const result = await next(e)
+    if (isIdle) {
+      void retitle($).catch(() => undefined)
+    }
+
+    return result
   }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
